@@ -37,7 +37,7 @@ var HH = (function () {
   }
   login.mount = function (root) {
     var el = $('#gbtn', root);
-    if (el) Auth.renderButton(el).catch(function (e) { $('#gerr', root).textContent = e.message; });
+    if (el) Auth.renderButton(el).catch(function (e) { var ge = $('#gerr', root); if (ge) ge.textContent = e.message; });
     var f = $('#devlogin', root);
     if (f) f.onsubmit = function (e) { e.preventDefault(); Auth.devLogin(f.email.value); };
   };

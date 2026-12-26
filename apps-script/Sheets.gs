@@ -698,23 +698,27 @@ function backupNowMenu() {
 function weeklyBackup() { backupNow_('גיבוי שבועי'); rotateAudit_(); }
 
 /**
- * יוצר עותק מלא של הגיליון (כולל הסקריפט), מנסה להעביר אותו לתיקיית הגיבויים, ושומר רשימה של מזהי הגיבויים.
+ * גיבוי: קובץ JSON עם כל הגיליונות (ערכים), בתיקייה "מאזן — גיבויים" שהסקריפט יצר.
+ * עובד בהרשאות המצומצמות (גיליון נוכחי + drive.file): לא משכפלים את הגיליון, כי שכפול דורש גישה לכל הגיליונות.
  * גיבויים רגילים: נשמרים 12 האחרונים. ארכיון לפני מחיקה ולפני מיגרציה: לא נמחקים אוטומטית.
  */
+function backupFolder_(props) {
+  var fid = props.getProperty('BACKUP_FOLDER_ID'), folder = null;
+  if (fid) { try { folder = DriveApp.getFolderById(fid); } catch (e) { folder = null; } }
+  if (!folder) { folder = DriveApp.createFolder(BACKUP_FOLDER); props.setProperty('BACKUP_FOLDER_ID', folder.getId()); }
+  return folder;
+}
 function backupNow_(label) {
   var ss = SpreadsheetApp.getActive(), props = PropertiesService.getScriptProperties();
   var name = ss.getName() + ' — ' + label + ' — ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH-mm');
-  var copy = ss.copy(name), id = copy.getId(), note = '', moved = false;
-  try {
-    var fid = props.getProperty('BACKUP_FOLDER_ID'), folder = null;
-    if (fid) { try { folder = DriveApp.getFolderById(fid); } catch (e) { folder = null; } }
-    if (!folder) { folder = DriveApp.createFolder(BACKUP_FOLDER); props.setProperty('BACKUP_FOLDER_ID', folder.getId()); }
-    DriveApp.getFileById(id).moveTo(folder);
-    moved = true;
-  } catch (e) { note = 'הגיבוי נשמר בתיקייה הראשית של Drive (לא הצלחתי להעביר לתיקייה: ' + (e.message || e) + ')'; }
-  var keep = /ארכיון|מיגרציה/.test(label);
+  var data = { app: 'mazan', kind: 'backup', label: label, at: new Date().toISOString(), schema: SCHEMA.SCHEMA_VERSION, spreadsheet: ss.getName(), sheets: {} };
+  ss.getSheets().forEach(function (sh) { data.sheets[sh.getName()] = sh.getDataRange().getValues(); });
+  var file;
+  try { file = backupFolder_(props).createFile(name + '.json', JSON.stringify(data), 'application/json'); }
+  catch (e) { throw new Error('הגיבוי לא נשמר בתיקייה "' + BACKUP_FOLDER + '": ' + (e.message || e)); }
+  var id = file.getId(), keep = /ארכיון|מיגרציה/.test(label);
   var list = JSON.parse(props.getProperty('BACKUP_IDS') || '[]');
-  list.push({ id: id, name: name, at: new Date().toISOString(), keep: keep });
+  list.push({ id: id, name: name, at: data.at, keep: keep });
   var regular = list.filter(function (b) { return !b.keep; });
   while (regular.length > BACKUPS_TO_KEEP) {
     var old = regular.shift();
@@ -722,8 +726,8 @@ function backupNow_(label) {
     list = list.filter(function (b) { return b.id !== old.id; });
   }
   props.setProperty('BACKUP_IDS', JSON.stringify(list.slice(-100)));
-  props.setProperty('LAST_BACKUP', new Date().toISOString());
-  return { name: name, url: copy.getUrl(), id: id, note: note, moved: moved };
+  props.setProperty('LAST_BACKUP', data.at);
+  return { name: name, url: file.getUrl(), id: id, note: '', moved: true };
 }
 
 /** יומן ביקורת גדול: שורות ישנות עוברות לגיליון Audit_Archive (לא נמחקות) */
@@ -884,7 +888,7 @@ function selfTest() {
     if (!b.moved) throw new Error('הגיבוי נוצר אבל לא עבר לתיקייה "' + BACKUP_FOLDER + '" (נשאר ב"' + where + '"). ' + b.note);
     if (where !== BACKUP_FOLDER) throw new Error('הגיבוי נמצא ב"' + where + '" ולא ב"' + BACKUP_FOLDER + '"');
     return 'נוצר בתיקייה "' + where + '", ונמחק (לאשפה): ' + nm;
-  }, 'לא להמשיך לנתונים אמיתיים. לשלוח לקלוד את הדוח: כנראה ההרשאה drive.file לא מספיקה להעברה, ויש לשנות את מנגנון הגיבוי.');
+  }, 'לא להמשיך לנתונים אמיתיים. לשלוח לקלוד את הדוח: הגיבוי לא נשמר בתיקיית הגיבויים.');
   check('גיבוי אחרון', function () {
     var lb = props.getProperty('LAST_BACKUP');
     if (!lb) throw WARN('עדיין לא נוצר גיבוי');

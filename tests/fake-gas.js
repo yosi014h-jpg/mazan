@@ -90,7 +90,7 @@ function createGasServer(opts) {
   var ss = {
     getSheetByName: function (n) { counters.sheetOpens++; return sheets[n] || null; },
     insertSheet: function (n) { sheets[n] = new FakeSheet(n); order.push(n); return sheets[n]; },
-    getSheets: function () { return order.map(function (n) { return sheets[n]; }); },
+    getSheets: function () { return order.map(function (n) { return sheets[n]; }).filter(Boolean); },
     deleteSheet: function (s) { delete sheets[s.name]; order = order.filter(function (n) { return n !== s.name; }); },
     getId: function () { return ssId; }, getName: function () { return 'מאזן'; },
     copy: function (name) {
@@ -104,6 +104,16 @@ function createGasServer(opts) {
   ss.insertSheet('Sheet1');
   var ssId = opts.ssId || 'fake-ss', triggers = [], pushSent = [];
   var props = {}, cache = {}, backups = [], copies = {}, counters = { locks: 0, sheetOpens: 0, urlFetch: 0 };
+  function mkFolder(fid, fname) {
+    return { getId: function () { return fid; }, getName: function () { return fname; },
+      createFile: function (name, content) {
+        if (opts.failBackup) throw new Error('כשל מדומה בגיבוי');
+        if (opts.failMove) throw new Error('Access denied: DriveApp (מדומה)');
+        var id = 'copy-' + (backups.length + 1) + '-' + 'x'.repeat(30); backups.push(name.replace(/\.json$/, ''));
+        copies[id] = { name: name, snap: JSON.parse(content).sheets, trashed: false, folder: fname };
+        return { getId: function () { return id; }, getUrl: function () { return 'https://drive.google.com/file/d/' + id; } };
+      } };
+  }
   var g = {
     console: console, JSON: JSON, Math: Math, Date: Date, Object: Object, Array: Array, String: String, Number: Number,
     SpreadsheetApp: { getActive: function () { return ss; }, flush: function () {}, newDataValidation: chain, newConditionalFormatRule: chain, getUi: chain },
@@ -122,8 +132,8 @@ function createGasServer(opts) {
         setTrashed: function (t) { c.trashed = t; }, getName: function () { return c.name; },
         getParents: function () { var done = false; return { hasNext: function () { return !done; }, next: function () { done = true; return { getName: function () { return c.folder || 'האחסון שלי'; } }; } }; }
       }; },
-      getFolderById: function (id) { if (id !== 'folder-1') throw new Error('not found'); return { getId: function () { return id; }, getName: function () { return 'מאזן — גיבויים'; } }; },
-      createFolder: function (n) { return { getId: function () { return 'folder-1'; }, getName: function () { return n; } }; }
+      getFolderById: function (id) { if (id !== 'folder-1') throw new Error('not found'); return mkFolder(id, 'מאזן — גיבויים'); },
+      createFolder: function (n) { return mkFolder('folder-1', n); }
     },
     Utilities: {
       getUuid: function () { return crypto.randomUUID(); },

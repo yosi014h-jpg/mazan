@@ -36,12 +36,12 @@ t('מצב תקין: פסק דין "✓ הכול תקין", עם גרסאות, ג
   ok(srv.backups.length >= 1 && Object.keys(srv.copies).every(function (k) { return srv.copies[k].trashed; }), 'גיבוי הבדיקה הועבר לאשפה');
 });
 
-t('גיבוי שנוצר אבל לא עבר לתיקייה = ✗ כשל עם צעד הבא, לא ✓', function () {
+t('גיבוי שלא נשמר בתיקייה = ✗ כשל עם צעד הבא, לא ✓', function () {
   var srv = ready({ failMove: true });
   var res = srv.context.selfTest();
   var l = line(res, 'גיבוי: יצירה');
   eq(l[0], '✗ כשל');
-  ok(/לא עבר לתיקייה/.test(l[2]) && /לשלוח לקלוד/.test(l[3]), l.join(' | '));
+  ok(/לא נשמר בתיקייה/.test(l[2]) && /לשלוח לקלוד/.test(l[3]), l.join(' | '));
   ok(/^✗ 1 כשלים — לא להמשיך/.test(res.verdict), res.verdict);
   eq(srv.sheet('SelfTest').v[0][1], res.verdict);
 });
