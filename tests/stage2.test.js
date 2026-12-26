@@ -155,6 +155,31 @@ test('ייבוא: קנייה/מכירה של ני"ע והקמת הלוואה מ�
   var b = IMP.buildTransactions(a, { accountId: 'chk' });
   eq(b.map(function (t) { return !!t.excludeStats; }), [true, true, false]);
 });
+test('יתרות לפני תאריך הפתיחה מחושבות לאחור מהתנועות; ביום הפתיחה ואחריו — כרגיל', function () {
+  var d = base();
+  d.accounts[0].openingBalance = -1000; d.accounts[0].openingDate = '2026-12-26';
+  d.transactions.push(tx({ date: '2026-12-09', type: 'income', amount: 2000, accountId: 'chk' }));
+  d.transactions.push(tx({ date: '2026-12-10', type: 'expense', amount: 500, accountId: 'chk' }));
+  d.transactions.push(tx({ date: '2026-12-26', type: 'expense', amount: 100, accountId: 'chk' }));
+  var e = CALC.expand(d, '2026-12-27');
+  var at = CALC.balancesAt(d, ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-25', '2026-12-26', '2026-12-27'], e).map(function (b) { return b.byAccount.chk; });
+  eq(at, [-250000, -50000, -100000, -100000, -110000, -110000], 'לפני: ‎-1000 פחות (2000−500); ביום הפתיחה: ‎-1000 ואז תנועת היום');
+});
+test('ייבוא: חיוב כרטיס בדף בנק משויך לכרטיס הנכון לפי 4 ספרות או שם חברה; לא חד־משמעי — הוצאה', function () {
+  var cards = [{ id: 'mx', name: 'מקס' }, { id: 'c1', name: 'כאל 1111' }, { id: 'c2', name: 'כאל 2222' }, { id: 'dn', name: 'דיינרס' }];
+  eq(IMP.matchCard('מקס איט פי חיוב', cards), 'mx');
+  eq(IMP.matchCard('חיוב לכרטיס מאסטרכארד 2222', cards), 'c2', 'לפי 4 ספרות');
+  eq(IMP.matchCard('כ.א.ל חיוב', cards), null, 'שני כרטיסי כאל בלי ספרות — לא מנחשים');
+  eq(IMP.matchCard('דיינרס קלו חיוב', cards), 'dn');
+  eq(IMP.matchCard('ישראכרט חיוב', cards), null);
+  var d = base();
+  var rows = [{ line: 2, date: '2026-12-10', description: 'מקס איט פי חיוב', amount: 500000, type: 'expense' },
+    { line: 3, date: '2026-12-10', description: 'כ.א.ל חיוב', amount: 10000, type: 'expense' }];
+  var a = IMP.analyze(rows, d, { accountId: 'chk', source: 'bank', cardAccounts: cards, today: T });
+  eq([a[0].toAccountId, a[1].toAccountId, a[1].cardAsExpense], ['mx', null, true]);
+  var b = IMP.buildTransactions(a, { accountId: 'chk' });
+  eq([b[0].type, b[0].toAccountId, b[1].type], ['transfer', 'mx', 'expense']);
+});
 test('ייבוא פירוט כרטיס xlsx: תאריך עסקה (ולא חיוב), סכום חיוב, תאריכים סידוריים', function () {
   return IMP.parseFile(file('card.xlsx'), 'card.xlsx').then(function (rows) {
     var hi = IMP.guessHeaderRow(rows), map = IMP.guessMapping(rows[hi]);

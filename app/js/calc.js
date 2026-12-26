@@ -221,6 +221,12 @@ var CALC = (function () {
     var order = dates.map(function (d, i) { return { d: d, i: i }; }).sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; });
     var done = entries.filter(function (e) { return e.status === 'done'; });
     if (!isSorted(done)) done = done.slice().sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
+    // יתרת הפתיחה היא היתרה בתחילת יום הפתיחה. לתאריכים שלפניו מחשבים לאחור מהתנועות (למשל מייבוא):
+    // מתחילים מ"יתרת פתיחה פחות כל מה שקרה לפני הפתיחה", ואז הצבירה הרגילה מחזירה בדיוק ליתרת הפתיחה ביום הפתיחה.
+    done.forEach(function (e) {
+      var ef = effects(e);
+      for (var id in ef) { var a = info[id]; if (a && a.openingDate && e.date < a.openingDate) map[id] -= ef[id]; }
+    });
     var out = new Array(dates.length), k = 0;
     order.forEach(function (o) {
       while (k < done.length && done[k].date <= o.d) {
@@ -228,7 +234,6 @@ var CALC = (function () {
         for (var id in ef) {
           var a = info[id];
           if (!a) continue;
-          if (a.openingDate && e.date < a.openingDate) continue; // יתרת הפתיחה כבר כוללת אותן
           map[id] += ef[id];
         }
       }

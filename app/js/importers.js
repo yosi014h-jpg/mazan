@@ -251,9 +251,23 @@ var IMPORT = (function () {
   }
 
   // ---------------- ניתוח מול הנתונים הקיימים ----------------
-  var CARD_RX = /ישראכרט|isracard|כאל|cal\b|ויזה|visa|מקס|max\b|לאומי\s*קארד|אמריקן|אמקס|amex|דיינרס|diners|כרטיס\s*אשראי|כ\.?אשראי|מסטרקארד|mastercard/i;
+  var CARD_RX = /ישראכרט|isracard|כאל|כ\.א\.ל|cal\b|ויזה|visa|מקס|max\b|לאומי\s*קארד|אמריקן|אמקס|amex|דיינרס|diners|כרטיס\s*אשראי|כ\.?אשראי|מסטרקארד|mastercard/i;
 
   var NON_LIVING_RX = /ני"?ע|ניירות\s*ערך|הקמת\s*הלוואה|ע\.\s*אשראי\s*ובטחונות|פיקדון|פקדון/;
+
+  // שיוך חיוב מרוכז בדף הבנק לכרטיס הנכון: קודם לפי 4 ספרות ששמורות בשם הכרטיס, אחר כך לפי שם החברה. אם לא חד־משמעי — לא משייכים.
+  var ISSUER_RX = [/ישראכרט|isracard/i, /כאל|כ\.א\.ל|cal\b/i, /מקס|max\b/i, /אמריקן|אמקס|amex/i, /דיינרס|diners/i, /לאומי\s*קארד/i, /ויזה|visa/i, /מאסטר|מסטר|mastercard/i];
+  function matchCard(desc, cards) {
+    if (!cards || !cards.length) return null;
+    var nums = String(desc).match(/\d{4}(?!\d)/g) || [];
+    var byNum = cards.filter(function (c) { return (String(c.name || '').match(/\d{4}/g) || []).some(function (n) { return nums.indexOf(n) >= 0; }); });
+    if (byNum.length === 1) return byNum[0].id;
+    if (byNum.length > 1) return null;
+    var iss = ISSUER_RX.filter(function (rx) { return rx.test(desc); });
+    if (!iss.length) return null;
+    var byIss = cards.filter(function (c) { return iss.some(function (rx) { return rx.test(c.name || ''); }); });
+    return byIss.length === 1 ? byIss[0].id : null;
+  }
 
   function hashRef(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return 'imp-' + h.toString(16); }
 
@@ -276,7 +290,8 @@ var IMPORT = (function () {
       // חיוב מרוכז של כרטיס אשראי בדף הבנק → העברה לכרטיס, לא הוצאה (כדי לא לספור פעמיים)
       if (opts.source === 'bank' && r.type === 'expense' && CARD_RX.test(r.description)) {
         x.cardAggregate = true; x.flags.push('card');
-        x.toAccountId = opts.cardAccountId || null;
+        var cards = opts.cardAccounts || (opts.cardAccountId ? [{ id: opts.cardAccountId, name: '' }] : []);
+        x.toAccountId = matchCard(r.description, cards) || (cards.length === 1 && opts.cardAccountId ? opts.cardAccountId : null);
         if (x.toAccountId && accs[x.toAccountId]) {
           var a = accs[x.toAccountId], day = +a.billingDay || +r.date.slice(8, 10);
           var to = r.date, from = U.addMonths(r.date, -1, day);
@@ -311,7 +326,7 @@ var IMPORT = (function () {
   return {
     decodeText: decodeText, parseCSV: parseCSV, parseHTMLTable: parseHTMLTable, parseXLSX: parseXLSX, parseFile: parseFile,
     parseDateCell: parseDateCell, parseAmountCell: parseAmountCell, guessHeaderRow: guessHeaderRow, guessMapping: guessMapping,
-    normalize: normalize, analyze: analyze, buildTransactions: buildTransactions, CARD_RX: CARD_RX, LIMITS: LIMITS
+    normalize: normalize, analyze: analyze, buildTransactions: buildTransactions, CARD_RX: CARD_RX, matchCard: matchCard, LIMITS: LIMITS
   };
 })();
 

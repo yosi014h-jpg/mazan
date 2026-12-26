@@ -148,8 +148,8 @@ var Stage2 = (function () {
       'מספרי חשבון/כרטיס בתיאורים מוסתרים (נשארות 4 ספרות).</p>';
     if (IM.step === 1) {
       out += '<section class="card form"><label class="field">לאיזה חשבון שייך הקובץ<select id="im-acc">' + accs.map(function (a) { return opt(a.id, a.name + ' (' + SCHEMA.ENUMS.accountType[a.type] + ')', IM.accountId); }).join('') + '</select></label>' +
-        '<label class="field">כרטיס האשראי שהחיובים המרוכזים שלו מופיעים בדף הבנק<select id="im-card">' + opt('', '— אין —', IM.cardAccountId) + accs.filter(function (a) { return a.type === 'credit'; }).map(function (a) { return opt(a.id, a.name, IM.cardAccountId); }).join('') + '</select>' +
-        '<span class="hint">חיוב חודשי של חברת האשראי בדף הבנק ייובא כהעברה לכרטיס ולא כהוצאה — כדי לא לספור פעמיים.</span></label>' +
+        '<label class="field">כרטיס ברירת מחדל לחיובים המרוכזים (כשיש רק כרטיס אחד)<select id="im-card">' + opt('', '— אין —', IM.cardAccountId) + accs.filter(function (a) { return a.type === 'credit'; }).map(function (a) { return opt(a.id, a.name, IM.cardAccountId); }).join('') + '</select>' +
+        '<span class="hint">חיוב של חברת אשראי בדף הבנק משויך לכרטיס לפי 4 הספרות או שם החברה שבשם הכרטיס באפליקציה (למשל "מקס", "כאל 6390"), ונרשם כהעברה לכרטיס — כדי לא לספור פעמיים כשמייבאים גם את פירוט הכרטיס. חיוב בלי כרטיס מתאים נרשם כהוצאה. אפשר לשנות לכל שורה בתצוגה המקדימה.</span></label>' +
         '<label class="field">תגית לכל השורות (לא חובה)<input id="im-tag" value="' + h(IM.tag) + '" placeholder="ייבוא נובמבר"></label>' +
         '<label class="field">קובץ (CSV, xlsx, או xls מהבנק)<input type="file" id="im-file" accept=".csv,.xlsx,.xls,.txt,.html"></label><p id="im-err" class="bad small"></p></section>';
     } else if (IM.step === 2) {
@@ -169,13 +169,15 @@ var Stage2 = (function () {
     } else if (IM.step === 3) {
       var a = IM.analyzed, inc = a.filter(function (x) { return x.include; }).length;
       var exCats = App.cats('expense'), inCats = App.cats('income');
+      var cardAccs = App.accounts().filter(function (c) { return c.type === 'credit'; });
       out += '<section class="card"><h3>תצוגה מקדימה</h3><p class="small">' + a.length + ' שורות · ' + inc + ' ייובאו · ' +
         a.filter(function (x) { return x.flags.indexOf('dup') >= 0; }).length + ' כפילויות (לא ייובאו) · ' + a.filter(function (x) { return x.cardAggregate; }).length + ' חיובי כרטיס מרוכזים</p>' +
         '<div class="imp-list">' + a.map(function (x, i) {
-          var badge = x.flags.indexOf('dup') >= 0 ? '<span class="tag warn">כבר קיים</span>' : x.cardAggregate ? '<span class="tag">' + (x.toAccountId ? 'העברה לכרטיס' : 'חיוב כרטיס — נרשם כהוצאה') + (x.cardCheck ? (x.cardCheck.matches ? ' · ✓ תואם לעסקאות הכרטיס' : ' · עסקאות הכרטיס: ' + U.fmtAg(x.cardCheck.cardSum)) : '') + '</span>' : x.flags.indexOf('nonliving') >= 0 ? '<span class="tag">השקעה/הלוואה — לא נכנס לממוצעים</span>' : x.catSource === 'rule' ? '<span class="tag">לפי כלל</span>' : x.catSource === 'history' ? '<span class="tag">לפי עבר</span>' : '';
+          var cardSel = x.cardAggregate && x.flags.indexOf('dup') < 0 && cardAccs.length ? '<select data-imcardsel="' + h(i) + '">' + opt('', 'הוצאה (בלי כרטיס)', x.toAccountId || '') + cardAccs.map(function (c) { return opt(c.id, 'העברה לכרטיס ' + c.name, x.toAccountId || ''); }).join('') + '</select>' : '';
+          var badge = x.flags.indexOf('dup') >= 0 ? '<span class="tag warn">כבר קיים</span>' : x.cardAggregate ? '<span class="tag">' + (x.toAccountId ? 'העברה לכרטיס ' + h(App.accName(x.toAccountId)) : 'חיוב כרטיס — נרשם כהוצאה') + (x.cardCheck ? (x.cardCheck.matches ? ' · ✓ תואם לעסקאות הכרטיס' : ' · עסקאות הכרטיס: ' + U.fmtAg(x.cardCheck.cardSum)) : '') + '</span>' : x.flags.indexOf('nonliving') >= 0 ? '<span class="tag">השקעה/הלוואה — לא נכנס לממוצעים</span>' : x.catSource === 'rule' ? '<span class="tag">לפי כלל</span>' : x.catSource === 'history' ? '<span class="tag">לפי עבר</span>' : '';
           var catSel = (x.cardAggregate && x.toAccountId) || x.flags.indexOf('dup') >= 0 ? '' : '<select data-imcat="' + h(i) + '">' + opt('', '— קטגוריה —', x.categoryId) + (x.type === 'income' ? inCats : exCats).map(function (c) { return opt(c.id, c.name, x.categoryId); }).join('') + '</select>';
           return '<div class="imp-row' + (x.include ? '' : ' off') + '"><label class="check"><input type="checkbox" data-iminc="' + h(i) + '"' + (x.include ? ' checked' : '') + '></label>' +
-            '<div class="imp-main"><div><b>' + h(x.description || '—') + '</b> ' + badge + '</div><div class="small muted">' + U.fmtDate(x.date) + ' · שורה ' + x.line + '</div>' + catSel + '</div>' +
+            '<div class="imp-main"><div><b>' + h(x.description || '—') + '</b> ' + badge + '</div><div class="small muted">' + U.fmtDate(x.date) + ' · שורה ' + x.line + '</div>' + cardSel + catSel + '</div>' +
             '<div>' + money(x.type === 'expense' ? -x.amount : x.amount) + '</div></div>';
         }).join('') + '</div>' +
         '<p class="hint">שורה בלי קטגוריה תסווג ל"שונות". קטגוריה שתשנה כאן תישמר ככלל בגיליון Rules ותופעל אוטומטית בייבוא הבא.</p>' +
@@ -230,12 +232,13 @@ var Stage2 = (function () {
       $('#im-src', root).onchange = function () { IM.source = this.value; App.render(); };
       $('#im-flip', root).onchange = function () { IM.flip = this.checked; App.render(); };
     }
+    $$('[data-imcardsel]', root).forEach(function (c) { c.onchange = function () { var x = IM.analyzed[+c.dataset.imcardsel]; x.toAccountId = c.value || null; x.cardAsExpense = !c.value; x.cardCheck = null; x.include = true; A.keepScroll = true; App.render(); }; });
     $$('[data-iminc]', root).forEach(function (c) { c.onchange = function () { IM.analyzed[+c.dataset.iminc].include = c.checked; A.keepScroll = true; App.render(); }; });
     $$('[data-imcat]', root).forEach(function (s) { s.onchange = function () { var x = IM.analyzed[+s.dataset.imcat]; x.categoryId = s.value || null; x.userSetCat = true; }; });
   };
   function imAnalyze() {
     var norm = IMPORT.normalize(IM.rows, IM.header, IM.map, { source: IM.source, flip: IM.flip });
-    IM.analyzed = IMPORT.analyze(norm.rows, App.data(), { accountId: IM.accountId, source: IM.source, cardAccountId: IM.cardAccountId || null, today: App.today() });
+    IM.analyzed = IMPORT.analyze(norm.rows, App.data(), { accountId: IM.accountId, source: IM.source, cardAccountId: IM.cardAccountId || null, cardAccounts: App.accounts().filter(function (a) { return a.type === 'credit'; }).map(function (a) { return { id: a.id, name: a.name }; }), today: App.today() });
     IM.step = 3; App.render();
   }
   function imImport() {
