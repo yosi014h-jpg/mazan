@@ -444,7 +444,9 @@ input, select, textarea { border-radius: 14px; min-height: 48px; background: var
 .qa-foot .keypad { gap: 6px; margin: 0 0 8px; }
 .qa-foot .keypad button { min-height: 48px; background: var(--bg); border-color: transparent; border-radius: 14px; font-size: 22px; font-weight: 700; color: var(--ink); }
 .qa-foot .keypad button:active { background: var(--card-2); }
-.qa-save { display: flex; gap: 8px; }
+.qa-save { display: flex; flex-wrap: wrap; gap: 8px; }
+.qa-save .btn.primary.big { flex: 1 1 100%; }
+.qa-save .btn.ghost { flex: 1 1 0; min-width: 0; white-space: nowrap; padding-inline: 8px; }
 .qa-save .btn.primary.big { min-height: 56px; font-size: 18px; border-radius: 18px; }
 .qa-more-link { display: flex; justify-content: center; }
 .qa-more-link button { min-height: 40px; color: var(--green); font-weight: 700; text-decoration: none; display: inline-flex; gap: 4px; align-items: center; }
