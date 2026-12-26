@@ -43,6 +43,11 @@ var Screens = (function () {
     d.alerts.filter(function (a) { return a.level === 'danger'; }).slice(0, 1).forEach(function (a) {
       items.push({ cls: 'risk', ico: 'alert', t: a.code === 'belowFloor' ? 'התחזית יורדת מתחת ליתרת הביטחון' : 'קרוב למסגרת', d: a.text, act: '<button class="btn ghost" data-act="go" data-r="forecast">צפייה</button>' });
     });
+    if (App.can('manage')) {
+      var recSug = INSIGHTS.detectRecurring(App.data(), t).filter(function (x) { return x.confidence !== 'נמוכה'; }), recInc = recSug.filter(function (x) { return x.type === 'income'; }).length;
+      if (recSug.length) items.push({ cls: 'attn', ico: 'clock', t: 'זיהיתי ' + recSug.length + ' תנועות שחוזרות כל חודש', d: (recInc ? 'כולל ' + (recInc === 1 ? 'הכנסה אחת' : recInc + ' הכנסות') + '. ' : '') + 'כשהן מוגדרות כקבועות, "בטוח להוציא" יודע שהן יגיעו.',
+        act: '<button class="btn" data-act="go" data-r="recSuggest">לבדיקה</button>' });
+    }
     d.upcoming.filter(function (e) { return e.overdue && e.recurringId; }).slice(0, 2).forEach(function (e) {
       var payload = h(JSON.stringify({ recurringId: e.recurringId, date: e.date, amount: e.amount }));
       items.push({ cls: 'attn', ico: 'clock', t: (e.desc || App.catName(e.categoryId)) + ' — עבר המועד', d: (e.kind === 'income' ? 'הכנסה של ' : 'חיוב של ') + U.fmtAg(e.amount, { cents: false }) + ' מ־' + U.fmtDateShort(e.date) + '. קרה?',
@@ -254,7 +259,7 @@ var Screens = (function () {
     return '<h1>קבועות וצפויות</h1><div class="kpis card"><div><span>התחייבות חודשית קבועה</span>' + money(-d.fixedTotals.expense) + '</div><div><span>הכנסה חודשית קבועה</span>' + money(d.fixedTotals.income) + '</div></div>' +
       '<section class="card"><div class="card-head"><h3>צפויות ב־45 הימים הקרובים</h3></div>' + (up.length ? up.map(function (e) { return entryRow(e, true); }).join('') : '<p class="muted small">אין.</p>') +
       '<p class="hint">"בוצע" רושם את המופע כתנועה אמיתית. "סכום" משנה רק את המופע הזה. "דלג" מדלג עליו — התבנית לא נמחקת.</p></section>' +
-      '<section class="card"><div class="card-head"><h3>תבניות</h3>' + (App.can('manage') ? '<button class="btn small primary" data-act="newRecurring">+ קבועה</button>' : '') + '</div>' +
+      '<section class="card"><div class="card-head"><h3>תבניות</h3>' + (App.can('manage') ? '<span class="row-wrap"><button class="btn small ghost" data-act="go" data-r="recSuggest">הצעות מההיסטוריה</button><button class="btn small primary" data-act="newRecurring">+ קבועה</button></span>' : '') + '</div>' +
       (recs.length ? recs.map(function (r) {
         var next = CALC.occurrences(r, t, U.addDays(t, 400))[0];
         return '<button class="list-row" data-act="editRecurring" data-id="' + h(r.id) + '"><span><b>' + h(r.name) + '</b>' + (r.active === false ? ' <span class="tag">לא פעילה</span>' : '') +

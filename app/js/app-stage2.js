@@ -194,6 +194,21 @@ var Stage2 = (function () {
     }
     return out;
   }
+  // הצעות לקבועות מההיסטוריה — מסך עצמאי (גם בלי לעבור דרך הייבוא)
+  var RS = [];
+  function recSuggest() {
+    RS = INSIGHTS.detectRecurring(App.data(), App.today());
+    var out = '<h1>קבועות שזיהיתי בהיסטוריה</h1><p class="muted small">הכנסות והוצאות שחוזרות כל חודש בתנועות שלכם. רק הצעות — שום קבועה לא נוצרת בלי אישור. ' +
+      'אחרי שמגדירים קבועה, "בטוח להוציא" והתחזית יודעים שהיא תגיע שוב.</p>';
+    out += '<section class="card">' + (RS.length ? RS.map(function (s, i) {
+      return '<div class="inbox-row"><div><b>' + h(s.label) + '</b> · ' + (s.type === 'income' ? 'הכנסה' : 'הוצאה') + ' · ' + money(s.type === 'income' ? s.amount : -s.amount) +
+        '<div class="small muted">' + h(SCHEMA.ENUMS.frequency[s.frequency]) + ' · בסביבות ה־' + s.dayOfMonth + ' · ' + s.months + ' חודשים · ביטחון ' + h(s.confidence) + '</div></div>' +
+        (App.can('manage') ? '<button class="btn small" data-act="recMake" data-i="' + h(i) + '">להפוך לקבועה</button>' : '') + '</div>';
+    }).join('') : '<p class="muted small">אין כרגע הצעות. צריך לפחות 3 חודשים של היסטוריה, או שכל מה שחוזר כבר מוגדר כקבועה.</p>') + '</section>' +
+      '<div class="row-wrap"><button class="btn ghost" data-act="go" data-r="recurring">לרשימת הקבועות</button></div>';
+    return out;
+  }
+
   importScreen.mount = function (root) {
     if (!IM) return;
     var acc = $('#im-acc', root);
@@ -359,6 +374,11 @@ var Stage2 = (function () {
     imAnalyze: imAnalyze, imImport: imImport,
     imBack: function () { IM.step = 2; App.render(); },
     imReset: function () { IM = null; App.render(); },
+    recMake: function (el) {
+      var s = RS[+el.dataset.i]; if (!s) return;
+      Forms.recurringForm({ name: s.label, type: s.type, amount: U.fromAg(s.amount), estimated: s.estimated, frequency: s.frequency, interval: 1, dayOfMonth: s.dayOfMonth,
+        startDate: U.addDays(s.lastDate, 1), accountId: s.accountId, categoryId: s.categoryId, essential: true, active: true });
+    },
     imMakeRec: function (el) {
       var s = IM.suggestions[+el.dataset.i];
       Forms.recurringForm({ name: s.label, type: s.type, amount: U.fromAg(s.amount), estimated: s.estimated, frequency: s.frequency, interval: 1, dayOfMonth: s.dayOfMonth,
@@ -369,5 +389,5 @@ var Stage2 = (function () {
     ruleDel: function (el) { A.engine.remove('rules', el.dataset.id).then(function () { App.syncSoon(); App.closeSheet(true); }); }
   };
 
-  return { reports: reports, installments: installments, 'import': importScreen, funds: funds, stats: stats, rules: rules, actions: actions };
+  return { reports: reports, installments: installments, 'import': importScreen, funds: funds, stats: stats, rules: rules, recSuggest: recSuggest, actions: actions };
 })();

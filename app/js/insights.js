@@ -264,20 +264,26 @@ var INSIGHTS = (function () {
     var groups = U.groupBy(txs, function (t) { return t.type + '|' + normalizeMerchant(t.description); });
     var existing = CALC.live(data.recurring);
     var out = [];
-    Object.keys(groups).forEach(function (k) {
-      var merchant = k.split('|')[1];
-      if (!merchant || merchant.length < 2) return;
-      var list = groups[k].sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    function evalGroup(merchant, list, split) {
+      list = list.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       var byMonth = {};
       list.forEach(function (t) { var mk = U.monthKey(t.date); (byMonth[mk] = byMonth[mk] || []).push(t); });
       var mks = Object.keys(byMonth).sort();
       if (mks.length < 3) return;
-      if (list.length > mks.length * 1.5) return; // הרבה פעמים בחודש — זו לא קבועה חודשית
+      if (list.length > mks.length * 1.5) {
+        // כמה חיובים קבועים באותו שם בכל חודש (למשל שני מסלולי משכנתא): מפצלים לפי גובה הסכום
+        var n = byMonth[mks[0]].length;
+        if (split || n < 2 || n > 4 || !mks.every(function (mk) { return byMonth[mk].length === n; })) return;
+        for (var j = 0; j < n; j++) {
+          evalGroup(merchant, mks.map(function (mk) { return byMonth[mk].slice().sort(function (x, y) { return U.toAg(x.amount) - U.toAg(y.amount); })[j]; }), true);
+        }
+        return;
+      }
       var amounts = mks.map(function (mk) { return U.sum(byMonth[mk], function (t) { return U.toAg(t.amount); }); });
       var mean = U.sum(amounts) / amounts.length;
       var sd = Math.sqrt(U.sum(amounts, function (a) { return (a - mean) * (a - mean); }) / amounts.length);
       var cv = mean ? sd / mean : 1;
-      if (cv > 0.3) return;
+      if (cv > (split ? 0.12 : 0.3)) return; // בפיצול רק סכומים כמעט קבועים (משכנתא, ביטוח), לא קניות
       // מרווחים בין חודשים
       var gaps = [];
       for (var i = 1; i < mks.length; i++) gaps.push((+mks[i].slice(0, 4) - +mks[i - 1].slice(0, 4)) * 12 + (+mks[i].slice(5) - +mks[i - 1].slice(5)));
@@ -292,19 +298,25 @@ var INSIGHTS = (function () {
       var amount = Math.round(U.median(amounts));
       var conf = mks.length >= 5 && cv < 0.05 && regular > 0.9 ? 'גבוהה' : cv < 0.15 && regular >= 0.75 ? 'בינונית' : 'נמוכה';
       var covered = existing.some(function (r) {
+        var byAmount = Math.abs(U.toAg(r.amount) - amount) <= amount * 0.05 && Math.abs((+r.dayOfMonth || 0) - day) <= 3 && r.type === list[0].type;
+        if (split) return byAmount; // בפיצול: אותו שם משותף לכמה חיובים, מזהים לפי סכום
         var rn = normalizeMerchant(r.name);
-        return (rn && (rn.indexOf(merchant) >= 0 || merchant.indexOf(rn) >= 0)) ||
-          (Math.abs(U.toAg(r.amount) - amount) <= amount * 0.05 && Math.abs((+r.dayOfMonth || 0) - day) <= 3 && r.type === list[0].type);
+        return (rn && (rn.indexOf(merchant) >= 0 || merchant.indexOf(rn) >= 0)) || byAmount;
       });
       if (covered) return;
       var catCount = {}, accCount = {}, descCount = {};
       list.forEach(function (t) { catCount[t.categoryId] = (catCount[t.categoryId] || 0) + 1; accCount[t.accountId] = (accCount[t.accountId] || 0) + 1; descCount[t.description] = (descCount[t.description] || 0) + 1; });
       function top(o) { return Object.keys(o).sort(function (a, b) { return o[b] - o[a]; })[0]; }
       out.push({
-        merchant: merchant, label: top(descCount), type: list[0].type, amount: amount, estimated: cv >= 0.02, frequency: frequency, dayOfMonth: day,
+        merchant: merchant, label: top(descCount) + (split ? ' (' + U.fmtAg(amount) + ')' : ''), type: list[0].type, amount: amount, estimated: cv >= 0.02, frequency: frequency, dayOfMonth: day,
         months: mks.length, cv: cv, confidence: conf, categoryId: top(catCount), accountId: top(accCount), lastDate: list[list.length - 1].date,
         basis: mks.length + ' חודשים, סכום אופייני ' + U.fmtAg(amount) + ' (סטייה ' + Math.round(cv * 100) + '%), בסביבות ה־' + day + ' לחודש'
       });
+    }
+    Object.keys(groups).forEach(function (k) {
+      var merchant = k.split('|')[1];
+      if (!merchant || merchant.length < 2) return;
+      evalGroup(merchant, groups[k], false);
     });
     var rank = { 'גבוהה': 0, 'בינונית': 1, 'נמוכה': 2 };
     return out.sort(function (a, b) { return rank[a.confidence] - rank[b.confidence] || b.amount - a.amount; });

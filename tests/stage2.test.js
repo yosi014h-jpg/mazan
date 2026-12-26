@@ -202,6 +202,16 @@ test('זיהוי קבועות מההיסטוריה: מנוי קבוע מוצע �
   d.recurring.push({ id: 'rb', name: 'בזק', type: 'expense', amount: 89.9, frequency: 'monthly', dayOfMonth: 2, startDate: '2026-06-02', accountId: 'chk', categoryId: 'tel' });
   eq(INS.detectRecurring(d, T).length, 0, 'כשכבר יש תבנית — לא מציעים שוב');
 });
+test('זיהוי קבועות: שני חיובים קבועים באותו שם בכל חודש (כמו שני מסלולי משכנתא) — שתי הצעות נפרדות', function () {
+  var d = base();
+  ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'].forEach(function (mk) {
+    d.transactions.push(tx({ date: mk + '-10', type: 'expense', amount: 1000, accountId: 'chk', description: 'בנק למשכנתאות חיוב' }));
+    d.transactions.push(tx({ date: mk + '-10', type: 'expense', amount: 2500, accountId: 'chk', description: 'בנק למשכנתאות חיוב' }));
+    d.transactions.push(tx({ date: mk + '-09', type: 'income', amount: 9000, accountId: 'chk', description: 'משכורת לדוגמה' }));
+  });
+  var s = INS.detectRecurring(d, T);
+  eq(s.map(function (x) { return x.type + ':' + x.amount; }).sort(), ['expense:100000', 'expense:250000', 'income:900000']);
+});
 test('כללי סיווג: לומדים מתיקון, הכלל הארוך גובר, וההיסטוריה משמשת כשאין כלל', function () {
   var d = base();
   var r = INS.learnRule('שופרסל דיל סניף 77', 'food', 'סופר', d.rules, T);

@@ -1,5 +1,5 @@
 /* sw.js — עבודה בלי אינטרנט: קובצי האפליקציה נשמרים במכשיר. נתונים לא עוברים כאן (הם ב-IndexedDB ובתור השליחה). */
-var VERSION = 'mazan-v14';
+var VERSION = 'mazan-v15';
 var SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/util.js', 'js/schema.js', 'js/calc.js', 'js/insights.js', 'js/importers.js', 'js/restore.js', 'js/crypto.js', 'js/app-stage2.js', 'js/sync.js', 'js/idb.js', 'js/auth.js', 'js/charts.js',
   'js/icons.js', 'js/app-core.js', 'js/push-client.js', 'js/main.js', 'js/app-household.js', 'js/app-forms.js', 'js/app-screens.js'];

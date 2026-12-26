@@ -90,7 +90,8 @@ var Forms = (function () {
         '</div>' +
         '<div class="qa-foot"><div class="keypad">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(function (k) { return '<button type="button" data-key="' + h(k) + '" aria-label="' + (k === '⌫' ? 'מחיקה' : k === '.' ? 'נקודה' : k) + '">' + k + '</button>'; }).join('') + '</div>' +
         '<div class="qa-save"><button type="button" class="btn primary big" data-save>' + (existing ? 'שמירת שינויים' : 'שמירה') + '</button>' +
-        (existing ? '<button type="button" class="btn ghost" data-dup>שכפול</button><button type="button" class="btn danger ghost" data-del>מחיקה</button>' : '') + '</div></div>';
+        (existing ? (App.can('manage') && !existing.recurringId && (existing.type === 'income' || existing.type === 'expense') ? '<button type="button" class="btn ghost" data-mkrec>להפוך לקבועה</button>' : '') +
+          '<button type="button" class="btn ghost" data-dup>שכפול</button><button type="button" class="btn danger ghost" data-del>מחיקה</button>' : '') + '</div></div>';
       bind();
       var cats = $('#qa-cats', box), all = $('[data-allcats]', box);
       if (cats && all && cats.scrollHeight > cats.clientHeight + 2) all.hidden = false;
@@ -210,6 +211,18 @@ var Forms = (function () {
         var c = buildTx(); if (!c) return;
         delete c.id; c.date = App.today(); c.time = U.nowTime(); c.recurringId = null; c.occurrenceDate = null;
         save('transactions', c).then(function () { App.closeSheet(); App.toast('שוכפל לתאריך היום'); });
+      };
+      var mk = $('[data-mkrec]', box);
+      if (mk) mk.onclick = function () {
+        readMore();
+        var c = buildTx(); if (!c) return;
+        App.closeSheet();
+        setTimeout(function () { // אחרי סגירת חלון התנועה
+        // מציעים קבועה חודשית מהתנועה: אותו סכום, חשבון וקטגוריה, באותו יום בחודש, החל מהחודש הבא. נשמרת רק באישור בטופס.
+        recurringForm({ name: c.description || App.catName(c.categoryId) || (c.type === 'income' ? 'הכנסה קבועה' : 'הוצאה קבועה'), type: c.type, amount: c.amount, estimated: false,
+          frequency: 'monthly', interval: 1, dayOfMonth: +c.date.slice(8, 10), startDate: U.addMonths(c.date, 1), accountId: c.accountId, categoryId: c.categoryId || null,
+          essential: c.type === 'expense' ? !!c.essential : true, active: true });
+        }, 250);
       };
       var del = $('[data-del]', box);
       if (del) del.onclick = function () {
