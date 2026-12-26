@@ -149,7 +149,7 @@ var Stage2 = (function () {
     if (IM.step === 1) {
       out += '<section class="card form"><label class="field">לאיזה חשבון שייך הקובץ<select id="im-acc">' + accs.map(function (a) { return opt(a.id, a.name + ' (' + SCHEMA.ENUMS.accountType[a.type] + ')', IM.accountId); }).join('') + '</select></label>' +
         '<label class="field">כרטיס ברירת מחדל לחיובים המרוכזים (כשיש רק כרטיס אחד)<select id="im-card">' + opt('', '— אין —', IM.cardAccountId) + accs.filter(function (a) { return a.type === 'credit'; }).map(function (a) { return opt(a.id, a.name, IM.cardAccountId); }).join('') + '</select>' +
-        '<span class="hint">חיוב של חברת אשראי בדף הבנק משויך לכרטיס לפי 4 הספרות או שם החברה שבשם הכרטיס באפליקציה (למשל "מקס", "כאל 6390"), ונרשם כהעברה לכרטיס — כדי לא לספור פעמיים כשמייבאים גם את פירוט הכרטיס. חיוב בלי כרטיס מתאים נרשם כהוצאה. אפשר לשנות לכל שורה בתצוגה המקדימה.</span></label>' +
+        '<span class="hint">חיוב של חברת אשראי בדף הבנק משויך לכרטיס לפי 4 הספרות או שם החברה שבשם הכרטיס באפליקציה (למשל "מקס", "כאל 1234"), ונרשם כהעברה לכרטיס — כדי לא לספור פעמיים כשמייבאים גם את פירוט הכרטיס. חיוב בלי כרטיס מתאים נרשם כהוצאה. אפשר לשנות לכל שורה בתצוגה המקדימה.</span></label>' +
         '<label class="field">תגית לכל השורות (לא חובה)<input id="im-tag" value="' + h(IM.tag) + '" placeholder="ייבוא נובמבר"></label>' +
         '<label class="field">קובץ (CSV, xlsx, או xls מהבנק)<input type="file" id="im-file" accept=".csv,.xlsx,.xls,.txt,.html"></label><p id="im-err" class="bad small"></p></section>';
     } else if (IM.step === 2) {
