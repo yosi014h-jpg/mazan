@@ -377,12 +377,12 @@ var Stage2 = (function () {
     recMake: function (el) {
       var s = RS[+el.dataset.i]; if (!s) return;
       Forms.recurringForm({ name: s.label, type: s.type, amount: U.fromAg(s.amount), estimated: s.estimated, frequency: s.frequency, interval: 1, dayOfMonth: s.dayOfMonth,
-        startDate: U.addDays(s.lastDate, 1), accountId: s.accountId, categoryId: s.categoryId, essential: true, active: true });
+        startDate: U.addDays(s.lastDate, s.frequency === 'bimonthly' ? 20 : 10), accountId: s.accountId, categoryId: s.categoryId, essential: true, active: true });
     },
     imMakeRec: function (el) {
       var s = IM.suggestions[+el.dataset.i];
       Forms.recurringForm({ name: s.label, type: s.type, amount: U.fromAg(s.amount), estimated: s.estimated, frequency: s.frequency, interval: 1, dayOfMonth: s.dayOfMonth,
-        startDate: U.addDays(s.lastDate, 1), accountId: s.accountId, categoryId: s.categoryId, essential: true, active: true });
+        startDate: U.addDays(s.lastDate, s.frequency === 'bimonthly' ? 20 : 10), accountId: s.accountId, categoryId: s.categoryId, essential: true, active: true });
     },
     tagTx: function (el) { Screens.F.tag = el.dataset.t; Screens.F.period = 'all'; App.go('tx'); },
     ruleEdit: function (el) { ruleEdit(el.dataset.id ? A.engine.get('rules', el.dataset.id) : null); },
