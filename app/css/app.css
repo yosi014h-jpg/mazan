@@ -343,8 +343,8 @@ input, select, textarea { border-radius: 14px; min-height: 48px; background: var
 .home-hero { text-align: center; padding: 22px 18px 18px; margin-bottom: 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); cursor: pointer; }
 .home-hero.stop { background: var(--amber-l); border-color: transparent; }
 .home-hero .label { font-size: 15px; font-weight: 700; color: var(--muted); }
-.home-hero .big { font-size: clamp(52px, 17vw, 72px); font-weight: 800; line-height: 1.05; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; color: var(--green); margin: 4px 0 2px; direction: ltr; unicode-bidi: isolate; }
-.home-hero .big .cur { font-size: .5em; font-weight: 700; margin-inline-start: 4px; color: var(--muted); }
+.home-hero .big:not(.btn) { font-size: clamp(52px, 17vw, 72px); font-weight: 800; line-height: 1.05; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; color: var(--green); margin: 4px 0 2px; direction: ltr; unicode-bidi: isolate; }
+.home-hero .big:not(.btn) .cur { font-size: .5em; font-weight: 700; margin-inline-start: 4px; color: var(--muted); }
 .home-hero .stop-title { font-size: clamp(30px, 10vw, 40px); font-weight: 800; color: var(--amber-ink); margin: 6px 0 4px; line-height: 1.15; }
 .home-hero .sub { font-size: 15px; color: var(--ink); margin: 2px 0; }
 .home-hero .sub .num { font-weight: 800; }
