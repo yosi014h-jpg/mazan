@@ -253,6 +253,8 @@ var IMPORT = (function () {
   // ---------------- ניתוח מול הנתונים הקיימים ----------------
   var CARD_RX = /ישראכרט|isracard|כאל|cal\b|ויזה|visa|מקס|max\b|לאומי\s*קארד|אמריקן|אמקס|amex|דיינרס|diners|כרטיס\s*אשראי|כ\.?אשראי|מסטרקארד|mastercard/i;
 
+  var NON_LIVING_RX = /ני"?ע|ניירות\s*ערך|הקמת\s*הלוואה|ע\.\s*אשראי\s*ובטחונות|פיקדון|פקדון/;
+
   function hashRef(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return 'imp-' + h.toString(16); }
 
   /**
@@ -282,8 +284,11 @@ var IMPORT = (function () {
           txs.forEach(function (t) { if (t.accountId === a.id && t.type === 'expense' && t.status === 'done' && t.date >= U.addDays(from, -3) && t.date < to) sum += U.toAg(t.amount); });
           x.cardCheck = { cardSum: sum, diff: r.amount - sum, matches: sum > 0 && Math.abs(r.amount - sum) <= Math.max(100, r.amount * 0.01) };
         }
-        if (!x.toAccountId) x.include = false;
+        // בלי חשבון כרטיס (רק דף בנק): החיוב הוא ההוצאה האמיתית שיצאה מהעו״ש — נרשם כהוצאה, כדי שהתחזית לא תפספס אותו
+        if (!x.toAccountId) { x.cardAsExpense = true; var cs = INS.suggestCategory(r.description, data); if (cs) { x.categoryId = cs.categoryId; x.catSource = cs.source; } }
       } else {
+        // השקעות והלוואות (קנייה/מכירה של ני"ע, הקמת הלוואה) — תנועות כסף אמיתיות, אבל לא הוצאה/הכנסה של משק הבית: לא נכנסות לממוצעים ולתחזית
+        if (NON_LIVING_RX.test(r.description)) { x.excludeStats = true; x.flags.push('nonliving'); }
         var sug = INS.suggestCategory(r.description, data);
         if (sug) { x.categoryId = sug.categoryId; x.subcategory = sug.subcategory; x.essential = sug.essential; x.catSource = sug.source; }
         else x.flags.push('nocat');
@@ -298,7 +303,7 @@ var IMPORT = (function () {
       var t = { date: x.date, time: '00:00', amount: U.fromAg(x.amount), accountId: opts.accountId, description: x.description, status: 'done', importRef: x.importRef,
         tags: opts.tag ? [opts.tag] : [] };
       if (x.cardAggregate && x.toAccountId) { t.type = 'transfer'; t.toAccountId = x.toAccountId; t.description = x.description || 'חיוב כרטיס אשראי'; }
-      else { t.type = x.type; t.categoryId = x.categoryId || null; t.subcategory = x.subcategory || null; t.essential = !!x.essential; }
+      else { t.type = x.type; t.categoryId = x.categoryId || null; t.subcategory = x.subcategory || null; t.essential = !!x.essential; if (x.excludeStats) t.excludeStats = true; }
       return t;
     });
   }

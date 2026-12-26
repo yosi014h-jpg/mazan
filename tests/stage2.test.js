@@ -145,6 +145,16 @@ test('ייבוא בנק עם עמודה אחת "זכות/חובה" עם סימן
   var n = IMP.normalize(rows, hi, map, { source: 'bank' });
   eq(n.rows.map(function (r) { return r.description + ':' + r.type + ':' + r.amount; }), ['חנות לדוגמה:expense:1250', 'הכנסה לדוגמה:income:123456', 'חברה בע" חיוב:expense:5000', 'החזר לדוגמה:income:10000']);
 });
+test('ייבוא: קנייה/מכירה של ני"ע והקמת הלוואה מסומנות "לא נכנס לממוצעים", ומשכורת לא', function () {
+  var d = base();
+  var rows = [{ line: 2, date: '2026-09-11', description: 'קניית ני"ע קרן לדוגמה', amount: 5000000, type: 'expense' },
+    { line: 3, date: '2026-09-09', description: 'הקמת הלוואה ••••1234', amount: 9000000, type: 'income' },
+    { line: 4, date: '2026-09-09', description: 'משכורת לדוגמה', amount: 900000, type: 'income' }];
+  var a = IMP.analyze(rows, d, { accountId: 'chk', source: 'bank', today: T });
+  eq(a.map(function (x) { return !!x.excludeStats; }), [true, true, false]);
+  var b = IMP.buildTransactions(a, { accountId: 'chk' });
+  eq(b.map(function (t) { return !!t.excludeStats; }), [true, true, false]);
+});
 test('ייבוא פירוט כרטיס xlsx: תאריך עסקה (ולא חיוב), סכום חיוב, תאריכים סידוריים', function () {
   return IMP.parseFile(file('card.xlsx'), 'card.xlsx').then(function (rows) {
     var hi = IMP.guessHeaderRow(rows), map = IMP.guessMapping(rows[hi]);
