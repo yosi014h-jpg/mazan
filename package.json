@@ -1,0 +1,19 @@
+{
+  "name": "mazan",
+  "version": "2.3.0-spike",
+  "private": true,
+  "description": "מאזן — מעקב הכנסות, הוצאות ויציאה מהמינוס",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node build.js",
+    "test": "node build.js && node tests/unit.test.js && node tests/gas.test.js && node tests/stage2.test.js && node tests/hardening.test.js && node tests/gas-hardening.test.js && node tests/export-import.test.js && node tests/compat.test.js && node tests/selftest.test.js && node tests/push.test.js",
+    "e2e:install": "playwright install chromium",
+    "e2e": "node tests/e2e.test.js",
+    "e2e:chrome": "node tests/e2e.test.js --chrome",
+    "test:all": "npm test && npm run e2e",
+    "dev": "node tests/dev-server.js 8080"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
