@@ -5,6 +5,6 @@
  * templateCopyUrl: קישור "יצירת עותק" לגיליון התבנית (לפתיחת משק בית חדש). אופציונלי.
  */
 window.MAZAN_CONFIG = {
-  googleClientId: '',
+  googleClientId: '444447326079-s435hum6ub5bqatdl930q1qd31dn4ier.apps.googleusercontent.com',
   templateCopyUrl: ''
 };
