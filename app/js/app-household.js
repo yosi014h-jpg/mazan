@@ -28,7 +28,7 @@ var HH = (function () {
   // ------------------------------------------------------------------
   function login() {
     var cid = Auth.clientId();
-    return '<div class="hero"><div class="logo">₪</div><h1>מאזן</h1><p class="lead">מעקב הכנסות והוצאות, יציאה מהמינוס ושמירה על איזון — יחד, מכמה מכשירים.</p></div>' +
+    return '<div class="hero"><img class="logo" src="icons/icon-192.png" alt="" width="72" height="72"><h1>מאזן</h1><p class="lead">מעקב הכנסות והוצאות, יציאה מהמינוס ושמירה על איזון — יחד, מכמה מכשירים.</p></div>' +
       '<div class="card center">' +
       (cid ? '<p>כדי להתחיל, התחבר עם חשבון Google. ההתחברות משמשת רק לזיהוי שלך מול משק הבית.</p><div id="gbtn" class="gbtn"></div><p id="gerr" class="bad small"></p>'
         : '<p class="bad">האפליקציה עוד לא הוגדרה: חסר מזהה לקוח Google בקובץ <code>config.js</code>. ראה בהוראות ההתקנה, שלב 2.</p>') +
@@ -48,7 +48,7 @@ var HH = (function () {
   function welcome() {
     var u = Auth.user() || {};
     var pend = (A.meta.pendingJoins || []);
-    return '<div class="hero small"><div class="logo">₪</div><h1>שלום ' + h(u.name || '') + '</h1><p class="muted small">מחובר כ־' + h(u.email || '') +
+    return '<div class="hero small"><img class="logo" src="icons/icon-192.png" alt="" width="72" height="72"><h1>שלום ' + h(u.name || '') + '</h1><p class="muted small">מחובר כ־' + h(u.email || '') +
       ' · <button class="link" data-act="signOut">החלף חשבון</button></p></div>' +
       (pend.length ? '<div class="card"><h3>בקשות הצטרפות ששלחת</h3>' + pend.map(function (p, i) {
         return '<div class="row-between"><span>' + h(p.label || 'משק בית') + ' · נשלחה ' + U.fmtDate(p.at.slice(0, 10)) + '</span><button class="btn small" data-act="checkJoin" data-i="' + h(i) + '">בדוק אם אושרתי</button></div>';
