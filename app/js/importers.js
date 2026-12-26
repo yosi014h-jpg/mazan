@@ -32,7 +32,13 @@ var IMPORT = (function () {
     for (var i = 0; i < text.length; i++) {
       var ch = text[i];
       if (q) {
-        if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+        if (ch === '"') {
+          var nx = text[i + 1];
+          if (nx === '"') { cell += '"'; i++; }
+          // מרכאה שלא אחריה מפריד/סוף שורה היא חלק מהטקסט (נפוץ בבנקים: "חברה בע" חיוב")
+          else if (nx === undefined || nx === delim || nx === '\n' || nx === '\r') q = false;
+          else cell += '"';
+        }
         else cell += ch;
       } else if (ch === '"') q = true;
       else if (ch === delim) { row.push(cell); cell = ''; }
@@ -206,6 +212,15 @@ var IMPORT = (function () {
       }
     });
     if (m.amount != null && (m.debit != null || m.credit != null) && /יתרה/.test(header[m.amount] || '')) delete m.amount;
+    // עמודה אחת "זכות/חובה" עם סימן (+ זכות, − חובה) היא סכום, לא עמודת חובה
+    ['debit', 'credit'].forEach(function (k) {
+      var hd = m[k] != null ? header[m[k]] || '' : '';
+      if (hd && /זכות/.test(hd) && /חובה/.test(hd)) {
+        var other = k === 'debit' ? 'credit' : 'debit';
+        if (m.amount == null && m[other] == null) m.amount = m[k];
+        delete m[k];
+      }
+    });
     return m;
   }
 

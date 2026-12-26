@@ -134,6 +134,17 @@ test('ייבוא דף בנק CSV ב־Windows-1255: כותרת, חובה/זכות
     ok(JSON.stringify(n).indexOf('678901') < 0, 'אין מספר חשבון מלא בשום שדה');
   });
 });
+test('ייבוא בנק עם עמודה אחת "זכות/חובה" עם סימן, ומרכאה בתוך שם עסק', function () {
+  var csv = 'תאריך,יום ערך,תיאור התנועה,זכות/חובה ₪, יתרה ₪, אסמכתה\n' +
+    '"05/03/26","05/03/26","חנות לדוגמה","-12.5","-100","1",\n' +
+    '"04/03/26","04/03/26","הכנסה לדוגמה","1,234.56","-87.5","2",\n' +
+    '"03/03/26","03/03/26","חברה בע" חיוב","-50","-1,322.06","3",\n' +
+    '"02/03/26","02/03/26","החזר לדוגמה","100","-1,272.06","4",\n';
+  var rows = IMP.parseCSV(csv), hi = IMP.guessHeaderRow(rows), map = IMP.guessMapping(rows[hi]);
+  eq([map.date, map.desc, map.amount, map.debit, map.credit], [0, 2, 3, undefined, undefined], 'זכות/חובה = עמודת סכום');
+  var n = IMP.normalize(rows, hi, map, { source: 'bank' });
+  eq(n.rows.map(function (r) { return r.description + ':' + r.type + ':' + r.amount; }), ['חנות לדוגמה:expense:1250', 'הכנסה לדוגמה:income:123456', 'חברה בע" חיוב:expense:5000', 'החזר לדוגמה:income:10000']);
+});
 test('ייבוא פירוט כרטיס xlsx: תאריך עסקה (ולא חיוב), סכום חיוב, תאריכים סידוריים', function () {
   return IMP.parseFile(file('card.xlsx'), 'card.xlsx').then(function (rows) {
     var hi = IMP.guessHeaderRow(rows), map = IMP.guessMapping(rows[hi]);
