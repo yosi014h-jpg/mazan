@@ -17,6 +17,8 @@
   "urlFetchWhitelist": [
     "https://www.googleapis.com/oauth2/v3/certs",
     "https://oauth2.googleapis.com/tokeninfo",
-    "https://fcm.googleapis.com/"
+    "https://fcm.googleapis.com/",
+    "https://www.googleapis.com/drive/v3/files",
+    "https://www.googleapis.com/upload/drive/v3/files"
   ]
 }

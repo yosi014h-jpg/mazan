@@ -698,36 +698,58 @@ function backupNowMenu() {
 function weeklyBackup() { backupNow_('גיבוי שבועי'); rotateAudit_(); }
 
 /**
- * גיבוי: קובץ JSON עם כל הגיליונות (ערכים), בתיקייה "מאזן — גיבויים" שהסקריפט יצר.
- * עובד בהרשאות המצומצמות (גיליון נוכחי + drive.file): לא משכפלים את הגיליון, כי שכפול דורש גישה לכל הגיליונות.
+ * גיבוי: קובץ JSON עם כל הגיליונות (ערכים), בתיקייה "מאזן — גיבויים" שהסקריפט יצר ב־Drive.
+ * עובד בהרשאות המצומצמות (גיליון נוכחי + drive.file): שכפול גיליון ו־DriveApp דורשים גישה לכל ה־Drive,
+ * ולכן הגישה ל־Drive היא ישירות דרך Drive API עם האסימון של הסקריפט — רק לקבצים שהסקריפט עצמו יצר.
  * גיבויים רגילים: נשמרים 12 האחרונים. ארכיון לפני מחיקה ולפני מיגרציה: לא נמחקים אוטומטית.
  */
-function backupFolder_(props) {
-  var fid = props.getProperty('BACKUP_FOLDER_ID'), folder = null;
-  if (fid) { try { folder = DriveApp.getFolderById(fid); } catch (e) { folder = null; } }
-  if (!folder) { folder = DriveApp.createFolder(BACKUP_FOLDER); props.setProperty('BACKUP_FOLDER_ID', folder.getId()); }
-  return folder;
+var DRIVE_API_ = 'https://www.googleapis.com/drive/v3/files', DRIVE_UPLOAD_ = 'https://www.googleapis.com/upload/drive/v3/files';
+function drive_(method, url, payload, contentType) {
+  var p = { method: method, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true, followRedirects: false };
+  if (payload != null) { p.payload = payload; p.contentType = contentType || 'application/json; charset=UTF-8'; }
+  var r = UrlFetchApp.fetch(url, p), code = r.getResponseCode(), txt = r.getContentText();
+  if (code < 200 || code >= 300) throw new Error('Drive ' + code + ': ' + String(txt).slice(0, 200));
+  return txt ? JSON.parse(txt) : {};
 }
+function backupFolderId_(props) {
+  var fid = props.getProperty('BACKUP_FOLDER_ID');
+  if (fid) {
+    try { var f = drive_('get', DRIVE_API_ + '/' + encodeURIComponent(fid) + '?fields=id,trashed'); if (f && f.id && !f.trashed) return fid; } catch (e) { /* נמחקה — ניצור חדשה */ }
+  }
+  var nf = drive_('post', DRIVE_API_ + '?fields=id', JSON.stringify({ name: BACKUP_FOLDER, mimeType: 'application/vnd.google-apps.folder' }));
+  props.setProperty('BACKUP_FOLDER_ID', nf.id);
+  return nf.id;
+}
+function driveCreateJson_(name, folderId, content) {
+  var bnd = 'mazan' + Utilities.getUuid().replace(/-/g, '');
+  var body = '--' + bnd + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify({ name: name, parents: [folderId], mimeType: 'application/json' }) +
+    '\r\n--' + bnd + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + content + '\r\n--' + bnd + '--';
+  var ct = 'multipart/related; boundary=' + bnd;
+  return drive_('post', DRIVE_UPLOAD_ + '?uploadType=multipart&fields=id,name,parents,webViewLink', Utilities.newBlob(body, ct).getBytes(), ct); // בתים ב־UTF-8: עברית נשמרת נכון
+}
+function driveTrash_(id) { drive_('patch', DRIVE_API_ + '/' + encodeURIComponent(id) + '?fields=id', JSON.stringify({ trashed: true })); }
+function driveInfo_(id) { return drive_('get', DRIVE_API_ + '/' + encodeURIComponent(id) + '?fields=id,name,parents,trashed'); }
 function backupNow_(label) {
   var ss = SpreadsheetApp.getActive(), props = PropertiesService.getScriptProperties();
   var name = ss.getName() + ' — ' + label + ' — ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH-mm');
   var data = { app: 'mazan', kind: 'backup', label: label, at: new Date().toISOString(), schema: SCHEMA.SCHEMA_VERSION, spreadsheet: ss.getName(), sheets: {} };
   ss.getSheets().forEach(function (sh) { data.sheets[sh.getName()] = sh.getDataRange().getValues(); });
   var file;
-  try { file = backupFolder_(props).createFile(name + '.json', JSON.stringify(data), 'application/json'); }
+  try { file = driveCreateJson_(name + '.json', backupFolderId_(props), JSON.stringify(data)); }
   catch (e) { throw new Error('הגיבוי לא נשמר בתיקייה "' + BACKUP_FOLDER + '": ' + (e.message || e)); }
-  var id = file.getId(), keep = /ארכיון|מיגרציה/.test(label);
+  var id = file.id, keep = /ארכיון|מיגרציה/.test(label);
   var list = JSON.parse(props.getProperty('BACKUP_IDS') || '[]');
   list.push({ id: id, name: name, at: data.at, keep: keep });
   var regular = list.filter(function (b) { return !b.keep; });
   while (regular.length > BACKUPS_TO_KEEP) {
     var old = regular.shift();
-    try { DriveApp.getFileById(old.id).setTrashed(true); } catch (e) { /* כבר נמחק */ }
+    try { driveTrash_(old.id); } catch (e) { /* כבר נמחק */ }
     list = list.filter(function (b) { return b.id !== old.id; });
   }
   props.setProperty('BACKUP_IDS', JSON.stringify(list.slice(-100)));
   props.setProperty('LAST_BACKUP', data.at);
-  return { name: name, url: file.getUrl(), id: id, note: '', moved: true };
+  return { name: name, url: file.webViewLink || '', id: id, note: '', moved: true };
 }
 
 /** יומן ביקורת גדול: שורות ישנות עוברות לגיליון Audit_Archive (לא נמחקות) */
@@ -880,9 +902,9 @@ function selfTest() {
   }, 'בתפריט מאזן › "1. הקמה / עדכון מבנה" — יוצר את הטריגרים החסרים. טריגר כפול: למחוק אחד בעורך › Triggers.');
   check('גיבוי: יצירה בהרשאות המצומצמות', function () {
     var b = backupNow_('בדיקה עצמית');
-    var f = DriveApp.getFileById(b.id);
-    var where = f.getParents().hasNext() ? f.getParents().next().getName() : '?';
-    var nm = f.getName(); f.setTrashed(true);
+    var f = driveInfo_(b.id), fid = props.getProperty('BACKUP_FOLDER_ID');
+    var where = (f.parents || []).indexOf(fid) >= 0 ? BACKUP_FOLDER : '?';
+    var nm = f.name; driveTrash_(b.id);
     var list = JSON.parse(props.getProperty('BACKUP_IDS') || '[]').filter(function (x) { return x.id !== b.id; });
     props.setProperty('BACKUP_IDS', JSON.stringify(list));
     if (!b.moved) throw new Error('הגיבוי נוצר אבל לא עבר לתיקייה "' + BACKUP_FOLDER + '" (נשאר ב"' + where + '"). ' + b.note);

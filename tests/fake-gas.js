@@ -114,6 +114,27 @@ function createGasServer(opts) {
         return { getId: function () { return id; }, getUrl: function () { return 'https://drive.google.com/file/d/' + id; } };
       } };
   }
+  var driveFolders = {};
+  function resp(code, obj) { return { getResponseCode: function () { return code; }, getContentText: function () { return obj == null ? '' : JSON.stringify(obj); } }; }
+  function fakeDrive(url, p) {
+    if (!/^Bearer /.test((p.headers || {}).Authorization || '')) return resp(401, { error: 'no token' });
+    var m = (p.method || 'get').toLowerCase(), idm = /\/files\/([^?]+)/.exec(url), id = idm && decodeURIComponent(idm[1]);
+    if (/\/upload\//.test(url) && m === 'post') {
+      if (opts.failBackup) throw new Error('כשל מדומה בגיבוי');
+      if (opts.failMove) return resp(403, { error: 'insufficientPermissions (מדומה)' });
+      var raw = Array.isArray(p.payload) ? Buffer.from(p.payload.map(function (b) { return (b + 256) % 256; })).toString('utf8') : String(p.payload);
+      var parts = raw.split(/\r\n\r\n/), meta = JSON.parse(parts[1].split('\r\n--')[0]), content = parts[2].replace(/\r\n--[^\r\n]*--$/, '');
+      var nid = 'copy-' + (backups.length + 1) + '-' + 'x'.repeat(30); backups.push(meta.name.replace(/\.json$/, ''));
+      copies[nid] = { name: meta.name, snap: JSON.parse(content).sheets, trashed: false, parents: meta.parents, folder: driveFolders[meta.parents[0]] };
+      return resp(200, { id: nid, name: meta.name, parents: meta.parents, webViewLink: 'https://drive.google.com/file/d/' + nid });
+    }
+    if (!id && m === 'post') { var b = JSON.parse(p.payload); var fid = 'folder-' + (Object.keys(driveFolders).length + 1); driveFolders[fid] = b.name; return resp(200, { id: fid }); }
+    if (id && driveFolders[id] !== undefined && m === 'get') return resp(200, { id: id, trashed: false });
+    var c = id && copies[id]; if (!c) return resp(404, { error: 'notFound' });
+    if (m === 'get') return resp(200, { id: id, name: c.name, parents: c.parents, trashed: c.trashed });
+    if (m === 'patch') { var pb = JSON.parse(p.payload); if (pb.trashed) c.trashed = true; return resp(200, { id: id }); }
+    return resp(400, { error: 'bad' });
+  }
   var g = {
     console: console, JSON: JSON, Math: Math, Date: Date, Object: Object, Array: Array, String: String, Number: Number,
     SpreadsheetApp: { getActive: function () { return ss; }, flush: function () {}, newDataValidation: chain, newConditionalFormatRule: chain, getUi: chain },
@@ -123,7 +144,7 @@ function createGasServer(opts) {
     Session: { getEffectiveUser: function () { return { getEmail: function () { return opts.ownerEmail || 'owner@example.com'; } }; } },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: function (s) { return { content: s, setMimeType: function () { return this; }, getContent: function () { return s; } }; } },
     HtmlService: { createHtmlOutput: function (h) { return { setTitle: function () { return this; }, h: h }; } },
-    ScriptApp: { getService: function () { return { getUrl: function () { return 'https://script.google.com/fake/exec'; } }; }, getProjectTriggers: function () { return triggers.map(function (h) { return { getHandlerFunction: function () { return h; } }; }); },
+    ScriptApp: { getOAuthToken: function () { return 'fake-token'; }, getService: function () { return { getUrl: function () { return 'https://script.google.com/fake/exec'; } }; }, getProjectTriggers: function () { return triggers.map(function (h) { return { getHandlerFunction: function () { return h; } }; }); },
       newTrigger: function (h) { var c = { timeBased: function () { return c; }, everyWeeks: function () { return c; }, onWeekDay: function () { return c; }, atHour: function () { return c; }, forSpreadsheet: function () { return c; }, onEdit: function () { return c; }, create: function () { triggers.push(h); return {}; } }; return c; },
       WeekDay: { SUNDAY: 'SUNDAY' } },
     DriveApp: {
@@ -140,7 +161,7 @@ function createGasServer(opts) {
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: function (alg, s) { return Array.from(crypto.createHash('sha256').update(Array.isArray(s) ? Buffer.from(s.map(function (b) { return (b + 256) % 256; })) : Buffer.from(String(s), 'utf8')).digest()).map(function (b) { return b > 127 ? b - 256 : b; }); },
       base64DecodeWebSafe: function (s) { return Array.from(Buffer.from(s, 'base64url')).map(function (b) { return b > 127 ? b - 256 : b; }); },
-      newBlob: function (bytes) { return { getDataAsString: function () { return Buffer.from(bytes.map(function (b) { return (b + 256) % 256; })).toString('utf8'); } }; },
+      newBlob: function (bytes) { if (typeof bytes === 'string') { var str = bytes; return { getBytes: function () { return Array.from(Buffer.from(str, 'utf8')).map(function (b) { return b > 127 ? b - 256 : b; }); }, getDataAsString: function () { return str; } }; } return { getDataAsString: function () { return Buffer.from(bytes.map(function (b) { return (b + 256) % 256; })).toString('utf8'); } }; },
       parseDate: function (s, tz, fmt) {
         var p = s.split('-'), guess = Date.UTC(+p[0], +p[1] - 1, +p[2]);
         return new Date(guess - jerusalemOffsetMinutes(guess) * 60000);
@@ -158,6 +179,7 @@ function createGasServer(opts) {
         pushSent.push({ url: url, params: arguments[1] });
         return { getResponseCode: function () { return code; }, getContentText: function () { return code >= 300 ? 'error ' + code : ''; } };
       }
+      if (/^https:\/\/www\.googleapis\.com\/(upload\/)?drive\/v3\/files/.test(url)) return fakeDrive(url, arguments[1] || {});
       if (opts.jwks && /oauth2\/v3\/certs/.test(url)) return { getResponseCode: function () { return 200; }, getContentText: function () { return JSON.stringify(opts.jwks); } };
       throw new Error('אין רשת בבדיקות');
     } },
