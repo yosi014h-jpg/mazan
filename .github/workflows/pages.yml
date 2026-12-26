@@ -1,4 +1,4 @@
-# מפרסם את התיקייה app ל־GitHub Pages בכל דחיפה ל־main (או ידנית).
+# מפרסם את התיקייה app ל־GitHub Pages בכל דחיפה ל־main (או ידנית). כתובת: /mazan/
 name: pages
 on:
   push:
