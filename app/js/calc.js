@@ -41,8 +41,97 @@ var CALC = (function () {
     safeMethod: 'spec',          // 'spec' = נוסחת האפיון, 'flow' = שיטת תזרים
     safePeriod: 'month',         // 'month' = עד סוף החודש התקציבי, 'nextIncome' = עד ההכנסה הבאה
     partnerAlertThreshold: 0,    // (שלב 2) התראה הדדית על הוצאה גמישה מעל סכום זה
-    budgetWarnPct: 80
+    budgetWarnPct: 80,
+    fixedReviewed: false,        // המשתמש אישר שאין קבועות נוספות להגדיר (שער איכות הנתונים)
+    irregularMode: 'none',       // הכנסה לא סדירה (למשל העברות ממשפחה): 'none' = לא לספור, 'fixed' = סכום זהיר קבוע, 'whenIn' = רק כשנכנסה
+    irregularAmount: 0,          // הסכום הזהיר לחודש (במצב 'fixed')
+    irregularDay: 15,            // באיזה יום בחודש להניח שהיא נכנסת
+    irregularLabel: '',          // שם להצגה, למשל "העברות ממשפחה"
+    importVerifiedAt: ''         // מתי המשתמש אישר את דוח הייבוא האחרון (שער איכות הנתונים)
   };
+
+  /**
+   * שער איכות נתונים: האם יש מספיק נתונים כדי להציג "בטוח להוציא" כמספר.
+   * מחזיר {ok, items:[{code, text}]} — כל פריט הוא דבר שחסר, עם הסבר בשפה פשוטה. לא משנה שום חישוב.
+   */
+  function readiness(data, today) {
+    var s = settingsOf(data), items = [];
+    var accs = live(data.accounts).filter(function (a) { return !a.archived; });
+    if (!accs.length) return { ok: false, items: [{ code: 'accounts', text: 'עוד לא הוגדר חשבון עו״ש.' }] };
+    var hasSetting = function (k) { return (data.settings || []).some(function (r) { return !r.deleted && r.key === k; }); };
+    if (!hasSetting('budgetMonthStartDay'))
+      items.push({ code: 'period', text: 'לא נקבע מתי מתחיל החודש התקציבי. בדרך כלל זה יום המשכורת — כדי שהמשכורת והחיובים שהיא מכסה ייספרו באותה תקופה.' });
+    var rec = live(data.recurring).filter(function (r) { return r.active !== false; });
+    var inc = rec.some(function (r) { return r.type === 'income'; }), exp = rec.some(function (r) { return r.type === 'expense' || r.type === 'transfer'; });
+    if (!s.fixedReviewed && (!inc || !exp))
+      items.push({ code: 'fixed', text: (!inc && !exp ? 'לא הוגדרו הכנסות והוצאות קבועות' : !inc ? 'לא הוגדרה הכנסה קבועה (למשל משכורת)' : 'לא הוגדרו הוצאות קבועות (משכנתא, הלוואות, ביטוחים, חיובי כרטיס)') +
+        '. בלעדיהן אי אפשר לדעת מה עוד ייכנס ויֵצא עד סוף התקופה.' });
+    var ids = byId(accs);
+    var orphans = live(data.transactions).filter(function (t) { return (t.accountId && !ids[t.accountId]) || (t.toAccountId && !ids[t.toAccountId]); });
+    if (orphans.length) items.push({ code: 'orphans', count: orphans.length, text: orphans.length + ' תנועות משויכות לחשבון שכבר לא קיים (למשל ממשק בית שנמחק). הן לא נספרות בשום מקום.' });
+    var latestImp = '';
+    live(data.transactions).forEach(function (t) { if (t.importRef && t.createdAt && t.createdAt > latestImp) latestImp = t.createdAt; });
+    if (latestImp && (!s.importVerifiedAt || String(s.importVerifiedAt) < latestImp))
+      items.push({ code: 'import', text: 'הייבוא האחרון עוד לא אומת: צריך לעבור על הדוח (כמה שורות, טווח תאריכים, סכומים) ולאשר שהוא תואם לבנק.' });
+    if (s.safeMethod === 'flow') {
+      var p = periodOf(today, s.budgetMonthStartDay), txs = live(data.transactions);
+      accs.filter(function (a) { return a.type === 'checking' && a.includeInTotal !== false; }).forEach(function (a) {
+        if (!a.openingDate || a.openingDate <= p.start) return;
+        var known = txs.some(function (t) { return t.status === 'done' && (t.accountId === a.id || t.toAccountId === a.id) && t.date >= p.start && t.date < a.openingDate; });
+        if (!known) items.push({ code: 'monthStart', accountId: a.id, periodStart: p.start, openingDate: a.openingDate,
+          text: 'יתרת "' + (a.name || 'עו״ש') + '" בתחילת החודש התקציבי (' + U.fmtDate(p.start) + ') לא ידועה: החשבון נפתח באפליקציה ב־' + U.fmtDate(a.openingDate) +
+            ' ואין תנועות מיובאות מאז תחילת החודש. שיטת תזרים צריכה אותה.' });
+      });
+    }
+    return { ok: !items.length, items: items };
+  }
+
+  /**
+   * תצוגה מקדימה ליום תחילת חודש תקציבי: התקופה הנוכחית בתאריכים אמיתיים, אילו הכנסות וחיובים צפויים בתוכה,
+   * ואזהרה כשהכנסה גדולה נכנסת ממש לפני סוף התקופה והחיובים שהיא מכסה יורדים ממש אחרי (או להפך).
+   */
+  function periodPreview(data, today, startDay) {
+    var p = periodOf(today, startDay), next = periodOf(U.addDays(p.end, 1), startDay);
+    var ent = expand(data, today, U.addDays(next.end, 1));
+    function pick(from, to) {
+      var inc = [], out = [];
+      ent.forEach(function (e) {
+        if (e.status !== 'expected' || e.date < from || e.date > to) return;
+        var row = { date: e.date, desc: e.desc || '', amount: e.amount };
+        if (e.kind === 'income') inc.push(row); else if (e.kind === 'expense' || e.kind === 'transfer') out.push(row);
+      });
+      var by = function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount; };
+      return { incomes: inc.sort(by), charges: out.sort(by) };
+    }
+    var cur = pick(today, p.end), nxt = pick(next.start, next.end);
+    var warn = null, big = function (r) { return r.amount >= 100000; }; // מעל 1,000 ₪
+    var incEnd = cur.incomes.filter(function (r) { return big(r) && U.diffDays(r.date, p.end) <= 3; });
+    var chgStart = nxt.charges.filter(function (r) { return big(r) && U.diffDays(next.start, r.date) <= 3; });
+    if (incEnd.length && chgStart.length) {
+      var sumC = chgStart.reduce(function (a, r) { return a + r.amount; }, 0);
+      warn = 'ההכנסה ' + (incEnd[0].desc ? '"' + incEnd[0].desc + '" ' : '') + 'נכנסת ב־' + U.fmtDate(incEnd[0].date) + ', בסוף התקופה — אבל ' + U.fmtAg(sumC, { cents: false }) +
+        ' של חיובים יורדים ב־' + U.fmtDate(chgStart[0].date) + ', בתחילת התקופה הבאה. "בטוח להוציא" יספור את ההכנסה בלי החיובים שהיא מכסה. כדאי שהתקופה תתחיל ביום ההכנסה.';
+    }
+    return { start: p.start, end: p.end, incomes: cur.incomes, charges: cur.charges, warning: warn };
+  }
+
+  /**
+   * ההנחות שמאחורי "בטוח להוציא" והתחזית — להצגה ליד כל מספר: תקופה, מה נספר, ומה לא נספר.
+   */
+  function assumptions(data, today) {
+    var s = settingsOf(data), p = periodOf(today, s.budgetMonthStartDay);
+    var safeEnd = p.end;
+    if (s.safePeriod === 'nextIncome') { var ni = nextIncomeDate(expand(data, today), today); if (ni) safeEnd = U.addDays(ni, -1); }
+    var rec = live(data.recurring).filter(function (r) { return r.active !== false; });
+    var names = function (types) { return rec.filter(function (r) { return types.indexOf(r.type) >= 0; }).map(function (r) { return r.name; }); };
+    var irr = { mode: s.irregularMode || 'none', amount: U.toAg(s.irregularAmount || 0), label: s.irregularLabel || 'הכנסות לא סדירות (למשל העברות ממשפחה)' };
+    var notCounted = [];
+    if (irr.mode === 'fixed' && irr.amount > 0) irr.text = irr.label + ': נספר סכום זהיר של ' + U.fmtAg(irr.amount, { cents: false }) + ' בחודש, ב־' + (+s.irregularDay || 15) + ' לחודש.';
+    else { irr.text = irr.label + ': לא נספרות בתחזית' + (irr.mode === 'whenIn' ? ' — רק כשהן נכנסות בפועל.' : '.'); notCounted.push(irr.text); }
+    notCounted.push('הוצאות משתנות (סופר, דלק וכו׳) — לא נספרות ב"בטוח להוציא"; הוא מה שנשאר להן.');
+    return { periodStart: p.start, periodEnd: p.end, safeEnd: safeEnd, method: s.safeMethod === 'flow' ? 'flow' : 'spec',
+      income: names(['income']), fixed: names(['expense', 'transfer']), irregular: irr, notCounted: notCounted };
+  }
 
   function settingsOf(data) {
     var s = {}, k;
@@ -190,6 +279,18 @@ var CALC = (function () {
         });
       });
     });
+    // הכנסה לא סדירה (למשל העברות ממשפחה): נספרת רק אם המשתמש בחר "סכום זהיר קבוע". ברירת המחדל — לא נספרת.
+    var st = settingsOf(data), irrAmt = Math.abs(U.toAg(st.irregularAmount || 0));
+    if (st.irregularMode === 'fixed' && irrAmt > 0) {
+      var chk = live(data.accounts).filter(function (a) { return a.type === 'checking' && !a.archived; })[0];
+      if (chk) {
+        var irr = { id: '__irregular', frequency: 'monthly', interval: 1, dayOfMonth: Math.min(28, Math.max(1, +st.irregularDay || 15)), startDate: U.addDays(today, 1), active: true };
+        occurrences(irr, U.addDays(today, 1), until).forEach(function (d) {
+          out.push({ date: d, amount: irrAmt, kind: 'income', accountId: chk.id, toAccountId: null, categoryId: null, status: 'expected', src: 'irregular', txId: null, recurringId: null,
+            essential: false, fixed: true, flexible: false, excludeStats: false, overdue: false, desc: st.irregularLabel || 'הכנסה לא סדירה (סכום זהיר)', tags: [], estimated: true });
+        });
+      }
+    }
     out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     return out;
   }
@@ -1181,7 +1282,7 @@ var CALC = (function () {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS, settingsOf: settingsOf, live: live, byId: byId, periodOf: periodOf,
     projection: projection, budgetPace: budgetPace, exceptions: exceptions, whatIf: whatIf, cashSetOf: cashSetOf,
     occurrences: occurrences, monthlyEquivalent: monthlyEquivalent, expand: expand, effects: effects,
-    balances: balances, balancesAt: balancesAt, creditCardInfo: creditCardInfo, monthSummary: monthSummary, expectedRest: expectedRest,
+    readiness: readiness, periodPreview: periodPreview, assumptions: assumptions, balances: balances, balancesAt: balancesAt, creditCardInfo: creditCardInfo, monthSummary: monthSummary, expectedRest: expectedRest,
     categoryStats: categoryStats, variableForecast: variableForecast, forecast: forecast,
     monthsToZero: monthsToZero, requiredMonthly: requiredMonthly, currentPace: currentPace, debtPlan: debtPlan,
     fundsPlan: fundsPlan, safeToSpend: safeToSpend, expenseImpact: expenseImpact, budgetStatus: budgetStatus,

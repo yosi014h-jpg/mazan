@@ -180,6 +180,67 @@ test('ייבוא: חיוב כרטיס בדף בנק משויך לכרטיס הנ
   var b = IMP.buildTransactions(a, { accountId: 'chk' });
   eq([b[0].type, b[0].toAccountId, b[1].type], ['transfer', 'mx', 'expense']);
 });
+test('שער איכות נתונים: חוסר ביום תקציבי, בקבועות, תנועות יתומות ויתרת תחילת חודש לא ידועה — כל אחד מדווח; כשהכול קיים — ok', function () {
+  var d = base();
+  var r = CALC.readiness(d, T);
+  eq(r.ok, false); eq(r.items.map(function (x) { return x.code; }), ['period', 'fixed']);
+  d.settings.push({ id: 'budgetMonthStartDay', key: 'budgetMonthStartDay', value: 9 });
+  d.recurring.push({ id: 'r1', name: 'משכורת', type: 'income', amount: 9000, frequency: 'monthly', interval: 1, dayOfMonth: 9, startDate: '2026-01-01', accountId: 'chk', active: true });
+  eq(CALC.readiness(d, T).items.map(function (x) { return x.code; }), ['fixed'], 'יש הכנסה, אין הוצאה קבועה');
+  d.settings.push({ id: 'fixedReviewed', key: 'fixedReviewed', value: true });
+  eq(CALC.readiness(d, T).ok, true, 'המשתמש אישר שאין קבועות נוספות');
+  d.transactions.push(tx({ date: '2026-11-01', type: 'expense', amount: 10, accountId: 'gone' }));
+  eq(CALC.readiness(d, T).items.map(function (x) { return x.code + ':' + (x.count || ''); }), ['orphans:1']);
+  d.transactions.pop();
+  // שיטת תזרים: חשבון שנפתח באמצע התקופה בלי תנועות מתחילת התקופה — יתרת תחילת חודש לא ידועה
+  d.settings.push({ id: 'safeMethod', key: 'safeMethod', value: 'flow' });
+  d.accounts[0].openingDate = '2026-11-20';
+  var today = '2026-11-25';
+  eq(CALC.readiness(d, today).items.map(function (x) { return x.code; }), ['monthStart']);
+  d.transactions.push(tx({ date: '2026-11-10', type: 'expense', amount: 50, accountId: 'chk' }));
+  eq(CALC.readiness(d, today).ok, true, 'עם תנועה מיובאת מתחילת התקופה — אפשר לחשב לאחור');
+});
+test('תצוגה מקדימה ליום תקציבי: תאריכים אמיתיים, ואזהרה כשמשכורת בסוף התקופה והחיובים בתחילת הבאה', function () {
+  var d = base(), today = '2026-12-27';
+  d.recurring.push({ id: 'r1', name: 'משכורת', type: 'income', amount: 9000, frequency: 'monthly', interval: 1, dayOfMonth: 9, startDate: '2027-01-01', accountId: 'chk', active: true });
+  d.recurring.push({ id: 'r2', name: 'משכנתא', type: 'expense', amount: 4000, frequency: 'monthly', interval: 1, dayOfMonth: 10, startDate: '2027-01-01', accountId: 'chk', active: true });
+  var p10 = CALC.periodPreview(d, today, 10);
+  eq([p10.start, p10.end], ['2026-12-10', '2027-01-09']);
+  eq(p10.incomes.map(function (r) { return r.date; }), ['2027-01-09']); eq(p10.charges.length, 0);
+  ok(/בסוף התקופה/.test(p10.warning || ''), p10.warning);
+  var p9 = CALC.periodPreview(d, today, 9);
+  eq([p9.start, p9.end, p9.incomes.length, p9.warning], ['2026-12-09', '2027-01-08', 0, null]);
+});
+test('ייבוא: דוח הייבוא האחרון (ספירה, טווח, סכומים); שער הנתונים דורש לאשר אותו; ייבוא חוזר של אותו קובץ לא מכפיל', function () {
+  var d = base();
+  d.settings.push({ id: 'budgetMonthStartDay', key: 'budgetMonthStartDay', value: 1 }, { id: 'fixedReviewed', key: 'fixedReviewed', value: true });
+  var rows = [{ line: 2, date: '2026-10-05', description: 'חנות לדוגמה', amount: 1000, type: 'expense' },
+    { line: 3, date: '2026-10-09', description: 'הכנסה לדוגמה', amount: 900000, type: 'income' },
+    { line: 4, date: '2026-10-10', description: 'קניית ני"ע לדוגמה', amount: 500000, type: 'expense' }];
+  var a = IMP.analyze(rows, d, { accountId: 'chk', source: 'bank', today: T });
+  IMP.buildTransactions(a, { accountId: 'chk' }).forEach(function (t, i) { d.transactions.push(tx(Object.assign(t, { createdAt: '2026-11-01T10:0' + i + ':00Z' }))); });
+  var b = IMP.lastBatch(d);
+  eq([b.count, b.from, b.to, b.income, b.expense, b.excluded], [3, '2026-10-05', '2026-10-10', 900000, 501000, 1]);
+  eq(CALC.readiness(d, T).items.map(function (x) { return x.code; }), ['import'], 'ייבוא שלא אומת חוסם את המספר');
+  d.settings.push({ id: 'importVerifiedAt', key: 'importVerifiedAt', value: '2026-11-01T11:00:00Z' });
+  eq(CALC.readiness(d, T).ok, true, 'אחרי אישור הדוח');
+  var again = IMP.analyze(rows, d, { accountId: 'chk', source: 'bank', today: T });
+  eq(again.filter(function (x) { return x.include; }).length, 0, 'אותו קובץ פעמיים: הכול "כבר קיים"');
+});
+test('הכנסה לא סדירה: ברירת מחדל — לא נספרת ומוצג במפורש שלא נספרה; "סכום זהיר" — נספרת, כתרחיש נפרד', function () {
+  var d = base(), today = '2026-12-27';
+  d.settings.push({ id: 'budgetMonthStartDay', key: 'budgetMonthStartDay', value: 1 });
+  var a0 = CALC.assumptions(d, today);
+  eq(a0.irregular.mode, 'none'); ok(/לא נספרות/.test(a0.notCounted[0]), a0.notCounted[0]);
+  var s0 = CALC.safeToSpend(d, today), f0 = CALC.forecast(d, today, 40);
+  ok(!CALC.expand(d, today).some(function (e) { return e.src === 'irregular'; }), 'בלי בחירה — אין רשומות הכנסה לא סדירה');
+  d.settings.push({ id: 'irregularMode', key: 'irregularMode', value: 'fixed' }, { id: 'irregularAmount', key: 'irregularAmount', value: 5000 }, { id: 'irregularDay', key: 'irregularDay', value: 28 });
+  var s1 = CALC.safeToSpend(d, today), f1 = CALC.forecast(d, today, 40);
+  eq(s1.income - s0.income, 500000, 'נכנס ב־28/12, בתוך התקופה');
+  var end = function (f) { return f.series.filter(function (p) { return p.date === '2027-01-31'; })[0].expected; };
+  eq(end(f1) - end(f0), 1000000, 'בתחזית: 28/12 ו־28/1');
+  ok(/סכום זהיר/.test(CALC.assumptions(d, today).irregular.text));
+});
 test('ייבוא פירוט כרטיס xlsx: תאריך עסקה (ולא חיוב), סכום חיוב, תאריכים סידוריים', function () {
   return IMP.parseFile(file('card.xlsx'), 'card.xlsx').then(function (rows) {
     var hi = IMP.guessHeaderRow(rows), map = IMP.guessMapping(rows[hi]);
@@ -246,6 +307,25 @@ test('זיהוי קבועות: שני חיובים קבועים באותו שם 
   });
   var s = INS.detectRecurring(d, T);
   eq(s.map(function (x) { return x.type + ':' + x.amount; }).sort(), ['expense:100000', 'expense:250000', 'income:900000']);
+});
+test('זיהוי קבועות: סכום שהשתנה (מוצע הסכום החדש), וחיוב גדול בין חיובים קטנים באותו שם — עם הסבר', function () {
+  var d = base();
+  [['2026-07', 1100], ['2026-08', 1600], ['2026-09', 1600], ['2026-10', 1600]].forEach(function (x) {
+    d.transactions.push(tx({ date: x[0] + '-10', type: 'expense', amount: x[1], accountId: 'chk', description: 'פירעון הלוואה לדוגמה' }));
+  });
+  ['2026-07', '2026-08', '2026-09', '2026-10'].forEach(function (mk, i) {
+    d.transactions.push(tx({ date: mk + '-10', type: 'expense', amount: 8000 + i * 300, accountId: 'chk', description: 'חברת אשראי חיוב' }));
+    d.transactions.push(tx({ date: mk + '-03', type: 'expense', amount: 40, accountId: 'chk', description: 'חברת אשראי חיוב' }));
+    if (i % 2) d.transactions.push(tx({ date: mk + '-20', type: 'expense', amount: 25, accountId: 'chk', description: 'חברת אשראי חיוב' }));
+  });
+  var s = INS.detectRecurring(d, '2026-11-01');
+  var loan = s.filter(function (x) { return /הלוואה/.test(x.label); })[0], card = s.filter(function (x) { return /אשראי/.test(x.label); })[0];
+  ok(loan && loan.amount === 160000 && /השתנה/.test(loan.note), JSON.stringify(loan));
+  ok(card && card.amount >= 800000 && /הגדול/.test(card.note), JSON.stringify(card));
+});
+test('ייבוא: העברה לחשבון נוסף מסומנת "בין חשבונות" ולא נכנסת לממוצעים', function () {
+  var a = IMP.analyze([{ line: 2, date: '2026-10-14', description: 'העברה מחשבון לדוגמה העברה לח.נוסף', amount: 100000, type: 'income' }], base(), { accountId: 'chk', source: 'bank', today: T });
+  eq([a[0].excludeStats, a[0].flags.indexOf('internal') >= 0], [true, true]);
 });
 test('כללי סיווג: לומדים מתיקון, הכלל הארוך גובר, וההיסטוריה משמשת כשאין כלל', function () {
   var d = base();

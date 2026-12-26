@@ -151,7 +151,8 @@ var Stage2 = (function () {
         '<label class="field">כרטיס ברירת מחדל לחיובים המרוכזים (כשיש רק כרטיס אחד)<select id="im-card">' + opt('', '— אין —', IM.cardAccountId) + accs.filter(function (a) { return a.type === 'credit'; }).map(function (a) { return opt(a.id, a.name, IM.cardAccountId); }).join('') + '</select>' +
         '<span class="hint">חיוב של חברת אשראי בדף הבנק משויך לכרטיס לפי 4 הספרות או שם החברה שבשם הכרטיס באפליקציה (למשל "מקס", "כאל 1234"), ונרשם כהעברה לכרטיס — כדי לא לספור פעמיים כשמייבאים גם את פירוט הכרטיס. חיוב בלי כרטיס מתאים נרשם כהוצאה. אפשר לשנות לכל שורה בתצוגה המקדימה.</span></label>' +
         '<label class="field">תגית לכל השורות (לא חובה)<input id="im-tag" value="' + h(IM.tag) + '" placeholder="ייבוא נובמבר"></label>' +
-        '<label class="field">קובץ (CSV, xlsx, או xls מהבנק)<input type="file" id="im-file" accept=".csv,.xlsx,.xls,.txt,.html"></label><p id="im-err" class="bad small"></p></section>';
+        '<div id="im-ver" class="small muted">בודק שהאפליקציה מעודכנת…</div>' +
+        '<label class="field">קובץ (CSV, xlsx, או xls מהבנק)<input type="file" id="im-file" accept=".csv,.xlsx,.xls,.txt,.html" disabled></label><p id="im-err" class="bad small"></p></section>';
     } else if (IM.step === 2) {
       var hdr = IM.rows[IM.header] || [];
       var cols = opt('', '—', '') + hdr.map(function (c, i) { return opt(i, (c || 'עמודה ' + (i + 1)), ''); }).join('');
@@ -174,7 +175,7 @@ var Stage2 = (function () {
         a.filter(function (x) { return x.flags.indexOf('dup') >= 0; }).length + ' כפילויות (לא ייובאו) · ' + a.filter(function (x) { return x.cardAggregate; }).length + ' חיובי כרטיס מרוכזים</p>' +
         '<div class="imp-list">' + a.map(function (x, i) {
           var cardSel = x.cardAggregate && x.flags.indexOf('dup') < 0 && cardAccs.length ? '<select data-imcardsel="' + h(i) + '">' + opt('', 'הוצאה (בלי כרטיס)', x.toAccountId || '') + cardAccs.map(function (c) { return opt(c.id, 'העברה לכרטיס ' + c.name, x.toAccountId || ''); }).join('') + '</select>' : '';
-          var badge = x.flags.indexOf('dup') >= 0 ? '<span class="tag warn">כבר קיים</span>' : x.cardAggregate ? '<span class="tag">' + (x.toAccountId ? 'העברה לכרטיס ' + h(App.accName(x.toAccountId)) : 'חיוב כרטיס — נרשם כהוצאה') + (x.cardCheck ? (x.cardCheck.matches ? ' · ✓ תואם לעסקאות הכרטיס' : ' · עסקאות הכרטיס: ' + U.fmtAg(x.cardCheck.cardSum)) : '') + '</span>' : x.flags.indexOf('nonliving') >= 0 ? '<span class="tag">השקעה/הלוואה — לא נכנס לממוצעים</span>' : x.catSource === 'rule' ? '<span class="tag">לפי כלל</span>' : x.catSource === 'history' ? '<span class="tag">לפי עבר</span>' : '';
+          var badge = x.flags.indexOf('dup') >= 0 ? '<span class="tag warn">כבר קיים</span>' : x.cardAggregate ? '<span class="tag">' + (x.toAccountId ? 'העברה לכרטיס ' + h(App.accName(x.toAccountId)) : 'חיוב כרטיס — נרשם כהוצאה') + (x.cardCheck ? (x.cardCheck.matches ? ' · ✓ תואם לעסקאות הכרטיס' : ' · עסקאות הכרטיס: ' + U.fmtAg(x.cardCheck.cardSum)) : '') + '</span>' : x.flags.indexOf('nonliving') >= 0 ? '<span class="tag">השקעה/הלוואה — לא נכנס לממוצעים</span>' : x.flags.indexOf('internal') >= 0 ? '<span class="tag">העברה בין חשבונות — לא נכנס לממוצעים</span>' : x.catSource === 'rule' ? '<span class="tag">לפי כלל</span>' : x.catSource === 'history' ? '<span class="tag">לפי עבר</span>' : '';
           var catSel = (x.cardAggregate && x.toAccountId) || x.flags.indexOf('dup') >= 0 ? '' : '<select data-imcat="' + h(i) + '">' + opt('', '— קטגוריה —', x.categoryId) + (x.type === 'income' ? inCats : exCats).map(function (c) { return opt(c.id, c.name, x.categoryId); }).join('') + '</select>';
           return '<div class="imp-row' + (x.include ? '' : ' off') + '"><label class="check"><input type="checkbox" data-iminc="' + h(i) + '"' + (x.include ? ' checked' : '') + '></label>' +
             '<div class="imp-main"><div><b>' + h(x.description || '—') + '</b> ' + badge + '</div><div class="small muted">' + U.fmtDate(x.date) + ' · שורה ' + x.line + '</div>' + cardSel + catSel + '</div>' +
@@ -184,11 +185,11 @@ var Stage2 = (function () {
         '<div class="row-btns sticky"><button class="btn primary" data-act="imImport">ייבא ' + inc + ' שורות</button><button class="btn ghost" data-act="imBack">חזרה</button></div></section>';
     } else if (IM.step === 4) {
       var sug = INSIGHTS.detectRecurring(App.data(), App.today());
-      out += '<section class="card info"><h3>יובאו ' + IM.imported + ' תנועות ✓</h3><p class="small">' + IM.rulesLearned + ' כללי סיווג נשמרו.</p></section>' +
+      out += importReportBlock(IM.fileStats) + '<p class="small muted">' + IM.rulesLearned + ' כללי סיווג נשמרו.</p>' +
         '<section class="card"><h3>הוצאות והכנסות קבועות שזיהיתי</h3><p class="small muted">רק הצעות — שום תבנית לא נוצרת בלי אישורך.</p>' +
         (sug.length ? sug.map(function (s, i) {
           return '<div class="inbox-row"><div><b>' + h(s.label) + '</b> · ' + (s.type === 'income' ? 'הכנסה' : 'הוצאה') + ' · ' + money(s.type === 'income' ? s.amount : -s.amount) +
-            '<div class="small muted">' + h(SCHEMA.ENUMS.frequency[s.frequency]) + ' · בסביבות ה־' + s.dayOfMonth + ' · ' + s.months + ' חודשים · ביטחון ' + h(s.confidence) + '</div></div>' +
+            '<div class="small muted">' + h(SCHEMA.ENUMS.frequency[s.frequency]) + ' · בסביבות ה־' + s.dayOfMonth + ' · ' + s.months + ' חודשים · ביטחון ' + h(s.confidence) + '</div>' + (s.note ? '<div class="small muted">' + h(s.note) + '</div>' : '') + '</div>' +
             (App.can('manage') ? '<button class="btn small" data-act="imMakeRec" data-i="' + h(i) + '">צור תבנית</button>' : '') + '</div>';
         }).join('') : '<p class="muted small">לא זוהו קבועות חדשות. צריך לפחות 3 חודשים של היסטוריה.</p>') + '</section>' +
         '<div class="row-wrap"><button class="btn" data-act="go" data-r="stats">לבסיס הסטטיסטי</button><button class="btn ghost" data-act="imReset">ייבוא נוסף</button></div>';
@@ -196,6 +197,23 @@ var Stage2 = (function () {
     }
     return out;
   }
+  // דוח ייבוא: מה נקלט בפועל, כדי לבדוק מול הבנק לפני שהמספרים נכנסים לחישוב
+  function importReportBlock(fs) {
+    var b = IMPORT.lastBatch(App.data());
+    if (!b) return '<section class="card"><p class="muted small">אין ייבוא לבדיקה.</p></section>';
+    var verified = String(App.settings().importVerifiedAt || '') >= b.createdAt;
+    var rows = [];
+    if (fs) rows.push(['שורות בקובץ', fs.rows + (fs.skipped ? ' (ועוד ' + fs.skipped + ' שורות סיכום/ריקות שדולגו)' : '')], ['כבר היו באפליקציה (לא יובאו שוב)', fs.dup], ['סימנת לא לייבא', fs.unchecked]);
+    rows.push(['נקלטו', b.count + ' תנועות'], ['טווח תאריכים', U.fmtDate(b.from) + ' – ' + U.fmtDate(b.to)], ['הכנסות', U.fmtAg(b.income)], ['הוצאות', U.fmtAg(b.expense)]);
+    if (b.transfers) rows.push(['העברות לכרטיסים', b.transfers + ' · ' + U.fmtAg(b.transferSum)]);
+    if (b.excluded) rows.push(['לא נכנסות לממוצעים (השקעות/הלוואות)', b.excluded]);
+    return '<section class="card' + (verified ? '' : ' warn') + '"><h3>דוח הייבוא' + (verified ? ' ✓ אומת' : '') + '</h3>' +
+      '<table class="rep small">' + rows.map(function (r) { return '<tr><td>' + h(r[0]) + '</td><td><b>' + h(String(r[1])) + '</b></td></tr>'; }).join('') + '</table>' +
+      (verified ? '' : '<p class="small">השווה לדף הבנק: מספר השורות, התאריכים, וסך ההכנסות וההוצאות. עד שתאשר, "בטוח להוציא" לא מוצג כמספר.</p>' +
+        '<div class="row-wrap"><button class="btn primary" data-act="importVerify">הנתונים תואמים לבנק — לאשר</button><button class="btn danger ghost" data-act="importUndo">מחיקת הייבוא הזה</button></div>') + '</section>';
+  }
+  function importReport() { return '<h1>דוח הייבוא האחרון</h1>' + importReportBlock(null) + '<div class="row-wrap"><button class="btn ghost" data-act="go" data-r="import">ייבוא נוסף</button></div>'; }
+
   // הצעות לקבועות מההיסטוריה — מסך עצמאי (גם בלי לעבור דרך הייבוא)
   var RS = [];
   function recSuggest() {
@@ -204,18 +222,32 @@ var Stage2 = (function () {
       'אחרי שמגדירים קבועה, "בטוח להוציא" והתחזית יודעים שהיא תגיע שוב.</p>';
     out += '<section class="card">' + (RS.length ? RS.map(function (s, i) {
       return '<div class="inbox-row"><div><b>' + h(s.label) + '</b> · ' + (s.type === 'income' ? 'הכנסה' : 'הוצאה') + ' · ' + money(s.type === 'income' ? s.amount : -s.amount) +
-        '<div class="small muted">' + h(SCHEMA.ENUMS.frequency[s.frequency]) + ' · בסביבות ה־' + s.dayOfMonth + ' · ' + s.months + ' חודשים · ביטחון ' + h(s.confidence) + '</div></div>' +
+        '<div class="small muted">' + h(SCHEMA.ENUMS.frequency[s.frequency]) + ' · בסביבות ה־' + s.dayOfMonth + ' · ' + s.months + ' חודשים · ביטחון ' + h(s.confidence) + '</div>' + (s.note ? '<div class="small muted">' + h(s.note) + '</div>' : '') + '</div>' +
         (App.can('manage') ? '<button class="btn small" data-act="recMake" data-i="' + h(i) + '">להפוך לקבועה</button>' : '') + '</div>';
     }).join('') : '<p class="muted small">אין כרגע הצעות. צריך לפחות 3 חודשים של היסטוריה, או שכל מה שחוזר כבר מוגדר כקבועה.</p>') + '</section>' +
       '<div class="row-wrap"><button class="btn ghost" data-act="go" data-r="recurring">לרשימת הקבועות</button></div>';
     return out;
   }
 
+  function checkVersion() {
+    if (typeof fetch === 'undefined') return Promise.resolve({ ok: true });
+    return fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(function (j) { return { ok: !j.build || j.build === window.MAZAN_BUILD, server: j.build }; })
+      .catch(function () { return { ok: false, offline: true }; });
+  }
   importScreen.mount = function (root) {
     if (!IM) return;
     var acc = $('#im-acc', root);
     if (acc) { acc.onchange = function () { IM.accountId = acc.value; }; $('#im-card', root).onchange = function () { IM.cardAccountId = this.value; }; $('#im-tag', root).onchange = function () { IM.tag = this.value; }; }
     var fileIn = $('#im-file', root);
+    // לפני ייבוא: מוודאים שהקוד שרץ הוא הגרסה שבשרת (ייבוא בגרסה ישנה שנשארה במטמון יצר בעבר נתונים שגויים)
+    if (fileIn) checkVersion().then(function (r) {
+      var v = $('#im-ver', root); if (!v) return;
+      if (r.ok) { v.textContent = ''; fileIn.disabled = false; return; }
+      v.className = 'card warn small';
+      v.innerHTML = r.offline ? 'אין חיבור, אז אי אפשר לוודא שהאפליקציה מעודכנת. הייבוא ייפתח כשיהיה חיבור.'
+        : 'יש גרסה חדשה של האפליקציה. לפני ייבוא צריך לרענן, כדי שהקובץ ייקרא בגרסה המתוקנת. <button class="btn small" data-act="appReload">רענון עכשיו</button>';
+    });
     if (fileIn) fileIn.onchange = function () {
       var file = fileIn.files[0]; if (!file) return;
       IM.accountId = acc.value; IM.cardAccountId = $('#im-card', root).value; IM.tag = $('#im-tag', root).value;
@@ -239,7 +271,7 @@ var Stage2 = (function () {
   function imAnalyze() {
     var norm = IMPORT.normalize(IM.rows, IM.header, IM.map, { source: IM.source, flip: IM.flip });
     IM.analyzed = IMPORT.analyze(norm.rows, App.data(), { accountId: IM.accountId, source: IM.source, cardAccountId: IM.cardAccountId || null, cardAccounts: App.accounts().filter(function (a) { return a.type === 'credit'; }).map(function (a) { return { id: a.id, name: a.name }; }), today: App.today() });
-    IM.step = 3; App.render();
+    IM.skipped = norm.skipped || 0; IM.step = 3; App.render();
   }
   function imImport() {
     var misc = App.cats('expense').filter(function (c) { return /שונות/.test(c.name); })[0] || App.cats('expense')[0];
@@ -256,6 +288,8 @@ var Stage2 = (function () {
     var p = Promise.resolve();
     txs.forEach(function (t) { p = p.then(function () { return A.engine.upsert('transactions', t); }); });
     rules.forEach(function (r) { p = p.then(function () { return A.engine.upsert('rules', r); }); });
+    IM.fileStats = { rows: IM.analyzed.length, dup: IM.analyzed.filter(function (x) { return x.flags.indexOf('dup') >= 0; }).length,
+      unchecked: IM.analyzed.filter(function (x) { return !x.include && x.flags.indexOf('dup') < 0; }).length, skipped: IM.skipped || 0 };
     p.then(function () { IM.imported = txs.length; IM.rulesLearned = rules.length; IM.step = 4; App.sync(); App.render(); });
   }
 
@@ -374,6 +408,18 @@ var Stage2 = (function () {
       var nv = U.toAg(f.saved) + (+el.dataset.dir) * U.toAg(v);
       Forms.save('funds', { id: f.id, saved: U.fromAg(Math.max(0, nv)) }).then(function () { App.toast('עודכן'); });
     },
+    importVerify: function () { Forms.setSettings([['importVerifiedAt', new Date().toISOString()]]).then(function () { App.syncSoon(); App.toast('הייבוא אומת'); App.render(); }); },
+    importUndo: function () {
+      var b = IMPORT.lastBatch(App.data()); if (!b) return;
+      App.confirmBox('מחיקת הייבוא', '<p>למחוק את ' + b.count + ' התנועות שנקלטו בייבוא האחרון (' + U.fmtDate(b.from) + ' – ' + U.fmtDate(b.to) + ')? המחיקה נרשמת ביומן.</p>', 'מחק', { danger: true }).then(function (ok) {
+        if (!ok) return;
+        b.ids.reduce(function (q, id) { return q.then(function () { return A.engine.remove('transactions', id); }); }, Promise.resolve()).then(function () { App.syncSoon(); App.toast('הייבוא נמחק'); IM = null; App.render(); });
+      });
+    },
+    appReload: function () {
+      var done = function () { location.reload(); };
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).then(done, done); else done();
+    },
     imAnalyze: imAnalyze, imImport: imImport,
     imBack: function () { IM.step = 2; App.render(); },
     imReset: function () { IM = null; App.render(); },
@@ -392,5 +438,5 @@ var Stage2 = (function () {
     ruleDel: function (el) { A.engine.remove('rules', el.dataset.id).then(function () { App.syncSoon(); App.closeSheet(true); }); }
   };
 
-  return { reports: reports, installments: installments, 'import': importScreen, funds: funds, stats: stats, rules: rules, recSuggest: recSuggest, actions: actions };
+  return { reports: reports, installments: installments, 'import': importScreen, funds: funds, stats: stats, rules: rules, recSuggest: recSuggest, importReport: importReport, actions: actions };
 })();

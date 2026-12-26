@@ -71,6 +71,24 @@ var Screens = (function () {
   // ==================================================================
   // בית — החלטה אחת: כמה בטוח להוציא היום, מה דחוף, מה הפעולה הבאה
   // ==================================================================
+  function gateHero(rd) {
+    var mgr = App.can('manage');
+    function btns(x) {
+      if (!mgr) return '';
+      if (x.code === 'period') return '<button class="btn small" data-act="periodSetup">קביעת יום</button>';
+      if (x.code === 'fixed') return '<button class="btn small" data-act="go" data-r="recSuggest">הצעות מההיסטוריה</button><button class="btn small ghost" data-act="newRecurring">+ קבועה</button><button class="btn small ghost" data-act="fixedDone">אין לנו נוספות</button>';
+      if (x.code === 'orphans') return '<button class="btn small danger ghost" data-act="fixOrphans">מחיקת התנועות האלה</button>';
+      if (x.code === 'monthStart') return '<button class="btn small" data-act="go" data-r="import">ייבוא דף בנק</button><button class="btn small ghost" data-act="setSpecMethod">שיטה רגילה עד החודש הבא</button>';
+      if (x.code === 'import') return '<button class="btn small" data-act="go" data-r="importReport">לדוח הייבוא</button>';
+      if (x.code === 'accounts') return '<button class="btn small" data-act="go" data-r="firstSetup">להגדרה ראשונה</button>';
+      return '';
+    }
+    return '<section class="home-hero gate"><div class="label">בטוח להוציא היום</div><div class="stop-title">עוד חסר מידע</div>' +
+      '<p class="sub">כדי לא להציג מספר מטעה, קודם משלימים ' + (rd.items.length === 1 ? 'דבר אחד' : rd.items.length + ' דברים') + ':</p>' +
+      '<ol class="gate-list">' + rd.items.map(function (x) { return '<li><span>' + h(x.text) + '</span><div class="row-wrap">' + btns(x) + '</div></li>'; }).join('') + '</ol>' +
+      (mgr ? '' : '<p class="small muted">את ההגדרות האלה משלים מנהל משק הבית.</p>') + '</section>';
+  }
+
   function home() {
     if (!App.accounts().length) {
       return '<section class="home-hero"><div class="label">ברוכים הבאים ל"' + h(A.hh.name) + '"</div>' +
@@ -81,6 +99,9 @@ var Screens = (function () {
     var st = A.engine.status(), out = '';
     if (st.state === 'offline') out += '<div class="offline-bar">' + Icons.svg('cloudOff') + '<span>אין חיבור כרגע. אפשר להמשיך להזין — הכול נשמר במכשיר ויסונכרן בהמשך.</span></div>';
 
+    // ---- שער איכות נתונים: בלי מספיק נתונים לא מציגים מספר אופטימי, אלא מה חסר ומה לעשות ----
+    var rd = CALC.readiness(App.data(), t);
+    if (!rd.ok) out += gateHero(rd);
     // ---- היום שלנו ----
     var stop = safe.today <= 0;
     var nextOut = d.upcoming.filter(function (e) { return e.kind === 'expense' && e.date >= t; }).sort(function (a, b2) { return a.date < b2.date ? -1 : a.date > b2.date ? 1 : b2.amount - a.amount; });
@@ -88,6 +109,7 @@ var Screens = (function () {
     var bigNext = nextOut.filter(function (e) { return U.diffDays(t, e.date) <= 7; }).sort(function (a, b2) { return b2.amount - a.amount; })[0];
     var chargeSt = nextCard && (!bigNext || nextCard.amount >= bigNext.amount) ? { date: nextCard.date, amount: nextCard.amount } : bigNext ? { date: bigNext.date, amount: bigNext.amount } : null;
     var nextInc = d.upcoming.filter(function (e) { return e.kind === 'income' && e.date >= t; })[0];
+    if (rd.ok) {
     out += '<section class="home-hero hero-card' + (stop ? ' stop' : '') + '" data-act="safeDetails" role="button" tabindex="0" aria-label="בטוח להוציא היום — לחיצה לפירוט החישוב">';
     if (!stop) {
       out += '<div class="label">בטוח להוציא היום</div><div class="big" data-count="' + h(Math.round(safe.today / 100)) + '"><span class="cur">₪</span><span class="v">' + Math.round(safe.today / 100).toLocaleString('en-US') + '</span></div>' +
@@ -97,15 +119,19 @@ var Screens = (function () {
         '<p class="sub">' + (chargeSt ? h(dayWord(chargeSt.date)) + ' יורד חיוב של ' + nis(chargeSt.amount) + '. ' : '') + (nextInc ? h(dayWord(nextInc.date)) + ' צפויה הכנסה.' : '') +
         (!chargeSt && !nextInc ? h(safe.explanation) : '') + '</p>';
     }
+    var asm = CALC.assumptions(App.data(), t);
+    out += '<p class="assume">תקופה ' + U.fmtDateShort(asm.periodStart) + '–' + U.fmtDateShort(asm.safeEnd) + ' · נספרו: ' + h(asm.income.concat(asm.fixed).slice(0, 4).join(', ') || 'אין קבועות') + (asm.income.length + asm.fixed.length > 4 ? ' ועוד' : '') +
+      (asm.irregular.mode === 'fixed' && asm.irregular.amount > 0 ? ' · ' + h(asm.irregular.label) + ' (סכום זהיר)' : ' · לא נספרו: הכנסות לא סדירות') + '</p>';
     out += '<span class="why">' + Icons.svg('info') + 'איך חושב?</span>';
     // שביל: היום ← חיוב קרוב ← סוף חודש ← צמיחה
     var eom = d.endOfMonth, zeroTxt = plan.debt > 0 ? (plan.paceZeroDate ? monthWord(plan.paceZeroDate) : 'לא בקצב הזה') : 'כבר שם';
     out += '<div class="trail" aria-label="השביל לצמיחה">' +
       '<div class="st on"><i></i><b>היום</b><span>' + nis(b.total) + '</span></div>' +
       '<div class="st charge"><i></i><b>' + (chargeSt ? h(dayWord(chargeSt.date).replace('ביום ', '')) : 'חיוב קרוב') + '</b><span>' + (chargeSt ? nis(-chargeSt.amount) : '—') + '</span></div>' +
-      '<div class="st"><i></i><b>סוף החודש</b><span>' + (eom ? nis(eom.expected) : '—') + '</span></div>' +
+      '<div class="st"><i></i><b>' + U.fmtDateShort(U.monthEnd(t)) + ' · תחזית</b><span>' + (eom ? nis(eom.expected) : '—') + '</span></div>' +
       '<div class="st zero' + (plan.debt > 0 ? '' : ' on') + '"><i></i><b>צמיחה</b><span>' + h(zeroTxt) + '</span></div></div>';
     out += '</section>';
+    }
 
     // ---- מה קורה בקרוב ----
     var soon = soonItems(d);
@@ -122,7 +148,7 @@ var Screens = (function () {
     var debtCh = d.debtChangeThisMonth, third;
     if (b.hasChecking && (plan.debt > 0 || debtCh)) third = '<div><span>שינוי בחובה</span>' + nis(debtCh, { plus: true }) + '</div>';
     else third = '<div><span>נשאר לנו</span>' + nis(ps.net) + '</div>';
-    out += '<div class="sec-title"><h3>החודש עד עכשיו</h3><button class="link" data-act="go" data-r="stats">פירוט</button></div>' +
+    out += '<div class="sec-title"><h3>החודש עד עכשיו <span class="muted small">' + U.fmtDateShort(CALC.periodOf(t, App.settings().budgetMonthStartDay).start) + '–היום · בפועל</span></h3><button class="link" data-act="go" data-r="stats">פירוט</button></div>' +
       '<div class="month-line"><div><span>נכנס</span>' + nis(ps.income) + '</div><div><span>יצא</span>' + nis(ps.expense) + '</div>' + third + '</div>' +
       '<p class="month-note">' + (b.hasChecking && debtCh < 0 ? 'החובה ירדה החודש ב־' + nis(-debtCh) + '.' : b.hasChecking && debtCh > 0 ? 'החובה עלתה החודש ב־' + nis(debtCh) + '.' : ps.net >= 0 ? 'עד עכשיו נכנס יותר ממה שיצא.' : 'עד עכשיו יצא יותר ממה שנכנס.') + '</p>';
 
@@ -285,6 +311,14 @@ var Screens = (function () {
       return '<tr class="' + (total ? 'total' : '') + '"><td>' + h(l.label) + (l.note ? '<div class="small muted">' + h(l.note) + '</div>' : '') + '</td><td>' + money(l.value) + '</td></tr>';
     }).join('') + '</table>' +
       '<div class="kpis three"><div><span>זהיר</span>' + money(p.range.cautious) + '</div><div><span>צפוי</span>' + money(p.range.expected) + '</div><div><span>אופטימי</span>' + money(p.range.optimistic) + '</div></div></section>';
+    var asmF = CALC.assumptions(data, t);
+    if (asmF.irregular.mode === 'fixed' && asmF.irregular.amount > 0) {
+      var dNo = {}; Object.keys(data).forEach(function (k) { dNo[k] = data[k]; });
+      dNo.settings = (data.settings || []).filter(function (r) { return r.key !== 'irregularMode'; }).concat([{ id: 'irregularMode', key: 'irregularMode', value: 'none' }]);
+      var pNo = App.memo('projNo' + FC.days, function () { return CALC.projection(dNo, t, FC.days); });
+      out += '<section class="card"><h3>שני תרחישים עד ' + U.fmtDate(p.end) + '</h3><div class="kpis"><div><span>בלי ' + h(asmF.irregular.label) + '</span>' + money(pNo.range.expected) + '</div>' +
+        '<div><span>עם סכום זהיר (' + U.fmtAg(asmF.irregular.amount, { cents: false }) + ' לחודש)</span>' + money(p.range.expected) + '</div></div><p class="small muted">התחזית למטה היא התרחיש השני, לפי הבחירה שלך.</p></section>';
+    } else out += '<p class="small muted">' + h(asmF.irregular.text) + (App.can('manage') ? ' <button class="link" data-act="irregularSetup">לבחור איך לספור</button>' : '') + '</p>';
     out += '<section class="card"><h3>יתרה יומית צפויה</h3>' + Charts.line({
       data: p.series, series: [{ key: 'known', label: 'ידוע בלבד', cls: 's2' }, { key: 'expected', label: 'צפוי', cls: 's1' }],
       band: { lo: 'cautious', hi: 'optimistic', label: 'טווח זהיר–אופטימי' },
@@ -435,7 +469,8 @@ var Screens = (function () {
       row('safeMethod', 'select', [['spec', 'לפי האפיון: יתרה + הכנסות − קבועות − הפרשה − ביטחון'], ['flow', 'תזרים: דורש רק את ההפרשה החודשית, לא את כל המינוס בבת אחת']]) +
       '<p class="hint">בשיטת האפיון, כשהמינוס גדול מהעודף של חודש אחד, "בטוח להוציא" יהיה 0 עד שהמינוס יכוסה. שיטת התזרים מחלקת את היציאה מהמינוס לפי היעד החודשי.</p>' +
       row('safePeriod', 'select', [['month', 'עד סוף החודש התקציבי'], ['nextIncome', 'עד ההכנסה הצפויה הבאה']]) +
-      row('budgetMonthStartDay', 'num') + '<p class="hint">1 = חודש קלנדרי. למשל 10 = החודש התקציבי מתחיל ב־10 (יום המשכורת).</p>' +
+      row('budgetMonthStartDay', 'num') + '<p class="hint">1 = חודש קלנדרי. בדרך כלל: יום המשכורת. <button type="button" class="link" data-act="periodSetup">תצוגה מקדימה עם תאריכים אמיתיים</button></p>' +
+      '<p class="hint"><b>הכנסות לא סדירות</b> (למשל העברות ממשפחה): ' + h(CALC.assumptions(App.data(), App.today()).irregular.text) + ' <button type="button" class="link" data-act="irregularSetup">לבחור איך לספור</button></p>' +
       row('weeklyFlexBudget', 'num') + row('weeklyRollover', 'bool') + row('budgetWarnPct', 'num') + '</section>' +
       '<section class="card"><h3>התראות ובקרה</h3>' + row('impactThreshold', 'num') + row('largeChargeThreshold', 'num') + row('largeChargeDays', 'num') + row('noEntryDays', 'num') +
       row('nearLimitPct', 'num') + row('dupWindowMinutes', 'num') + row('priceChangePct', 'num') + '</section>' +
@@ -627,6 +662,22 @@ var Screens = (function () {
   // פעולות
   // ==================================================================
   var actions = {
+    fixedDone: function () {
+      App.confirmBox('אין קבועות נוספות?', '<p>"בטוח להוציא" יחושב רק לפי הקבועות שכבר מוגדרות. הכנסה או חיוב קבוע שלא הוגדרו — לא ייספרו. אפשר להוסיף בכל זמן ב"קבועות".</p>', 'כן, להמשיך').then(function (ok) {
+        if (ok) Forms.setSettings([['fixedReviewed', true]]).then(function () { App.syncSoon(); App.render(); });
+      });
+    },
+    fixOrphans: function () {
+      var ids = {}; App.accounts(true).forEach(function (a) { ids[a.id] = 1; });
+      var list = CALC.live(App.data().transactions).filter(function (t) { return (t.accountId && !ids[t.accountId]) || (t.toAccountId && !ids[t.toAccountId]); });
+      App.confirmBox('מחיקת תנועות יתומות', '<p>למחוק ' + list.length + ' תנועות שמשויכות לחשבון שכבר לא קיים? המחיקה נרשמת ביומן.</p>', 'מחק', { danger: true }).then(function (ok) {
+        if (!ok) return;
+        list.reduce(function (q, t) { return q.then(function () { return A.engine.remove('transactions', t.id); }); }, Promise.resolve()).then(function () { App.syncSoon(); App.toast('נמחקו ' + list.length); App.render(); });
+      });
+    },
+    setSpecMethod: function () { Forms.setSettings([['safeMethod', 'spec']]).then(function () { App.syncSoon(); App.toast('עברנו לשיטה הרגילה. אפשר לחזור לתזרים בהגדרות.'); App.render(); }); },
+    periodSetup: function () { Forms.periodSetup(); },
+    irregularSetup: function () { App.closeSheet(true); Forms.irregularSetup(); },
     editTx: function (el) { var t = A.engine.get('transactions', el.dataset.id); if (t) Forms.quickAdd(t); },
     toggleSel: function (el) { if (F.sel[el.dataset.id]) delete F.sel[el.dataset.id]; else F.sel[el.dataset.id] = 1; A.keepScroll = true; App.render(); },
     selMode: function () { F.sel = F.sel ? null : {}; App.render(); },
@@ -665,6 +716,13 @@ var Screens = (function () {
         (s.spentToday ? '<tr><td>− הוצאות גמישות היום</td><td>' + money(-s.spentToday) + '</td></tr>' : '') + '</table>' +
         (s.shortfall ? '<div class="card warn">חסרים ' + U.fmtAg(s.shortfall) + ' כדי לעמוד בכל ההתחייבויות, בהפרשה וביתרת הביטחון עד ' + U.fmtDate(s.periodEnd) + '. לכן מוצג 0.</div>' : '') +
         (s.cardCharges.length ? '<p class="small">כולל חיובי אשראי: ' + s.cardCharges.map(function (c) { return h(c.account.name) + ' ' + U.fmtAg(c.amount) + ' ב־' + U.fmtDate(c.date); }).join(', ') + '</p>' : '') +
+        (function () {
+          var a = CALC.assumptions(App.data(), App.today());
+          return '<div class="card"><h3>ההנחות</h3><p class="small"><b>תקופה:</b> ' + U.fmtDate(a.periodStart) + ' – ' + U.fmtDate(a.safeEnd) + '</p>' +
+            '<p class="small"><b>הכנסות קבועות שנספרו:</b> ' + h(a.income.join(', ') || 'אין') + '</p><p class="small"><b>הוצאות קבועות שנספרו:</b> ' + h(a.fixed.join(', ') || 'אין') + '</p>' +
+            '<p class="small"><b>' + (a.irregular.mode === 'fixed' && a.irregular.amount > 0 ? 'נספר' : 'לא נספר') + ':</b> ' + h(a.irregular.text) + (App.can('manage') ? ' <button class="link" data-act="irregularSetup">לבחור איך לספור</button>' : '') + '</p>' +
+            '<p class="small muted">' + h(a.notCounted[a.notCounted.length - 1]) + '</p></div>';
+        })() +
         '<p class="hint">שיטה: ' + (s.method === 'spec' ? 'לפי האפיון' : 'תזרים') + '. אפשר לשנות בהגדרות › "בטוח להוציא".</p>', { title: 'איך מחושב "בטוח להוציא"' });
     },
     allAlerts: function () { App.openSheet(dash().alerts.map(function (x) { return '<div class="alert ' + x.level + '">' + h(x.text) + '</div>'; }).join(''), { title: 'התראות' }); },

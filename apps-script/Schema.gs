@@ -301,7 +301,7 @@ var SCHEMA = (function () {
   var SETTINGS_KEYS = ['annualInterestRate', 'monthlyBankFees', 'goalMode', 'goalDate', 'goalSurplus', 'goalStartDate', 'goalStartDebt', 'savingsTarget',
     'weeklyFlexBudget', 'weeklyRollover', 'impactThreshold', 'largeChargeThreshold', 'largeChargeDays', 'noEntryDays', 'nearLimitPct', 'dupWindowMinutes',
     'statsMonths', 'excludedMonths', 'bigOneOffThreshold', 'people', 'shortcuts', 'priceChangePct', 'budgetMonthStartDay', 'safeMethod', 'safePeriod',
-    'partnerAlertThreshold', 'budgetWarnPct', 'overdueLookbackMonths'];
+    'partnerAlertThreshold', 'budgetWarnPct', 'overdueLookbackMonths', 'fixedReviewed', 'irregularMode', 'irregularAmount', 'irregularDay', 'irregularLabel', 'importVerifiedAt'];
   var SETTING_MAX_JSON = 4096;
   function isId(s) { return typeof s === 'string' && ID_RX.test(s); }
 

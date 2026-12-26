@@ -113,7 +113,9 @@ var Forms = (function () {
       var el = $('#qa-impact', box); if (!el) return;
       var ag = U.toAg(q.amount || 0);
       if (q.type !== 'expense' || q.id || !(ag > 0) || q.status !== 'done' || !q.accountId) { el.innerHTML = ''; return; }
-      var d = App.data(), today = App.today(), safeNow = CALC.safeToSpend(d, today).today;
+      var d = App.data(), today = App.today();
+      if (!CALC.readiness(d, today).ok) { el.innerHTML = ''; return; } // בלי נתונים מלאים לא מציגים השפעה מספרית
+      var safeNow = CALC.safeToSpend(d, today).today;
       if (ag < U.toAg(st.impactThreshold) && ag <= safeNow) { el.innerHTML = ''; return; }
       var preview = { id: '__preview', date: q.date, time: q.time, type: 'expense', amount: U.fromAg(ag), accountId: q.accountId, categoryId: q.categoryId, status: 'done', essential: isEssential(), fixed: !!q.fixed };
       var d2 = {}; Object.keys(d).forEach(function (k) { d2[k] = d[k]; }); d2.transactions = d.transactions.concat([preview]);
@@ -281,7 +283,7 @@ var Forms = (function () {
           App.closeSheet(true);
           var offline = (navigator.onLine === false) || A.engine.status().state === 'offline';
           var msg = offline ? 'נשמר במכשיר ויסונכרן בהמשך.'
-            : r.type === 'expense' && r.status === 'done' ? 'נשמר. נשאר בטוח להוציא היום ' + nisTxt(CALC.safeToSpend(A.engine.data(), App.today()).today) + '.'
+            : r.type === 'expense' && r.status === 'done' && CALC.readiness(A.engine.data(), App.today()).ok ? 'נשמר. נשאר בטוח להוציא היום ' + nisTxt(CALC.safeToSpend(A.engine.data(), App.today()).today) + '.'
             : 'נשמר.';
           if (!q.id) App.toast(msg, 'ביטול', function () {
             A.engine.remove('transactions', saved.id).then(function () { App.syncSoon(); App.toast('בוטל. התנועה נמחקה.'); });
@@ -537,12 +539,77 @@ var Forms = (function () {
           var s = [['goalStartDate', t], ['goalStartDebt', Math.max(0, -amt2(f.bal.value || 0))]];
           if (f.goalDate.value) s.push(['goalMode', 'date'], ['goalDate', f.goalDate.value]);
           else s.push(['goalMode', 'surplus'], ['goalSurplus', amt2(f.goalSurplus.value || 0)]);
-          if (f.budgetMonth.checked) s.push(['budgetMonthStartDay', Math.min(28, +f.salaryDay.value || 1)]);
+          s.push(['budgetMonthStartDay', f.budgetMonth.checked ? Math.min(28, +f.salaryDay.value || 1) : 1]); // נשמר תמיד במפורש (שער איכות הנתונים)
           return setSettings(s);
         })
         .then(function () { App.go('home'); Screens.tour(); });
     };
   };
+
+  // קביעת יום תחילת החודש התקציבי — עם תצוגה מקדימה בתאריכים אמיתיים לפני שמירה
+  function periodSetup() {
+    if (!App.can('manage')) return App.toast('דורש הרשאת מנהל');
+    var d = App.data(), t = App.today(), st = App.settings();
+    var sal = CALC.live(d.recurring).filter(function (r) { return r.type === 'income' && r.active !== false; }).sort(function (a, b) { return b.amount - a.amount; })[0];
+    var hasSet = (d.settings || []).some(function (r) { return !r.deleted && r.key === 'budgetMonthStartDay'; });
+    var day = hasSet ? +st.budgetMonthStartDay : (sal ? Math.min(28, +sal.dayOfMonth || 1) : 1);
+    function withDay(n) { var d2 = {}; Object.keys(d).forEach(function (k) { d2[k] = d[k]; }); d2.settings = (d.settings || []).filter(function (r) { return r.key !== 'budgetMonthStartDay'; }).concat([{ id: 'budgetMonthStartDay', key: 'budgetMonthStartDay', value: n }]); return d2; }
+    function list(rows) { return rows.length ? rows.slice(0, 6).map(function (r) { return '<div class="row-between small"><span>' + U.fmtDateShort(r.date) + ' · ' + h(r.desc || '—') + '</span><b>' + nisTxt(r.amount) + '</b></div>'; }).join('') + (rows.length > 6 ? '<div class="small muted">ועוד ' + (rows.length - 6) + '</div>' : '') : '<div class="small muted">אין</div>'; }
+    function preview(n) {
+      var pv = CALC.periodPreview(d, t, n), out = '<p><b>התקופה הנוכחית:</b> ' + U.fmtDate(pv.start) + ' – ' + U.fmtDate(pv.end) + '</p>' +
+        '<p class="small"><b>הכנסות צפויות מהיום ועד סוף התקופה</b> (לפי הקבועות):</p>' + list(pv.incomes) +
+        '<p class="small"><b>חיובים צפויים מהיום ועד סוף התקופה:</b></p>' + list(pv.charges);
+      if (pv.warning) out += '<div class="card warn small">' + h(pv.warning) + '</div>';
+      var d2 = withDay(n), rd = CALC.readiness(d2, t);
+      if (rd.ok) {
+        var before = CALC.readiness(d, t).ok ? CALC.safeToSpend(d, t).today : null, after = CALC.safeToSpend(d2, t).today;
+        out += '<p class="small"><b>"בטוח להוציא היום":</b> ' + (before == null ? '' : nisTxt(before) + ' ← ') + nisTxt(after) + '</p>';
+      } else out += '<p class="small muted">"בטוח להוציא" יוצג אחרי שישלמו גם: ' + h(rd.items.map(function (x) { return x.code === 'fixed' ? 'קבועות' : x.code === 'orphans' ? 'ניקוי תנועות יתומות' : x.code === 'monthStart' ? 'יתרת תחילת חודש' : x.code; }).join(', ')) + '.</p>';
+      return out;
+    }
+    App.openSheet('<form class="form" id="psf"><p class="small">החודש התקציבי הוא התקופה שבה "בטוח להוציא" מחושב. כדאי שיתחיל ביום שבו נכנסת ההכנסה העיקרית, כדי שהיא והחיובים שהיא מכסה ייספרו יחד.' +
+      (sal ? ' ההכנסה הקבועה הגדולה: "' + h(sal.name) + '" ב־' + (+sal.dayOfMonth) + ' לחודש.' : '') + '</p>' +
+      '<label class="field">היום בחודש (1 = חודש קלנדרי)<input id="ps-day" type="number" min="1" max="28" value="' + day + '"></label>' +
+      '<div id="ps-prev"></div><div class="row-btns"><button class="btn primary big">שמירה</button><button type="button" class="btn ghost" data-close>ביטול</button></div></form>', {
+      title: 'מתי מתחיל החודש התקציבי?', onMount: function (w) {
+        var inp = $('#ps-day', w), box = $('#ps-prev', w);
+        function upd() { var n = Math.min(28, Math.max(1, +inp.value || 1)); box.innerHTML = preview(n); }
+        inp.oninput = upd; upd();
+        $('#psf', w).onsubmit = function (e) {
+          e.preventDefault(); var n = Math.min(28, Math.max(1, +inp.value || 1));
+          setSettings([['budgetMonthStartDay', n]]).then(function () { App.syncSoon(); App.closeSheet(); App.toast('נשמר: החודש התקציבי מתחיל ב־' + n); App.render(); });
+        };
+      }
+    });
+  }
+
+  // הכנסה לא סדירה (למשל העברות ממשפחה): הבחירה של המשתמש בלבד. ברירת המחדל — לא לספור.
+  function irregularSetup() {
+    if (!App.can('manage')) return App.toast('דורש הרשאת מנהל');
+    var st = App.settings(), mode = st.irregularMode || 'none';
+    var r = function (v, t, d) { return '<label class="check"><input type="radio" name="irm" value="' + v + '"' + (mode === v ? ' checked' : '') + '> <span><b>' + t + '</b><br><span class="small muted">' + d + '</span></span></label>'; };
+    App.openSheet('<form class="form" id="irf"><p class="small">הכנסה שנכנסת בסכומים ובתאריכים משתנים — למשל העברות מבן/בת זוג או ממשפחה — לא מזוהה כקבועה. איך לספור אותה בתחזית וב"בטוח להוציא"?</p>' +
+      r('none', 'לא לספור', 'הכי זהיר. כשהיא נכנסת — היא מופיעה כרגיל ביתרה, אבל לא מתוכננת מראש.') +
+      r('fixed', 'לספור סכום זהיר קבוע', 'סכום שאפשר לסמוך עליו כל חודש. בתחזית יוצגו שני תרחישים: בלעדיה ואיתה.') +
+      r('whenIn', 'לספור רק כשנכנסה', 'כמו "לא לספור" בתכנון, עם תזכורת שהיא קיימת.') +
+      '<div id="ir-fixed"><label class="field">שם להצגה<input id="ir-label" value="' + h(st.irregularLabel || '') + '" placeholder="העברות ממשפחה"></label>' +
+      '<div class="grid2"><label class="field">סכום זהיר לחודש (₪)<input id="ir-amt" inputmode="decimal" value="' + h(st.irregularAmount || '') + '"></label>' +
+      '<label class="field">בערך ביום<input id="ir-day" type="number" min="1" max="28" value="' + h(st.irregularDay || 15) + '"></label></div></div>' +
+      '<div class="row-btns"><button class="btn primary big">שמירה</button><button type="button" class="btn ghost" data-close>ביטול</button></div></form>', {
+      title: 'הכנסות לא סדירות', onMount: function (w) {
+        var f = $('#irf', w), fx = $('#ir-fixed', w);
+        function sync() { var m = (f.querySelector('input[name=irm]:checked') || {}).value; fx.style.display = m === 'fixed' ? '' : 'none'; }
+        $$('input[name=irm]', w).forEach(function (i) { i.onchange = sync; }); sync();
+        f.onsubmit = function (e) {
+          e.preventDefault();
+          var m = (f.querySelector('input[name=irm]:checked') || {}).value || 'none', amt = amt2($('#ir-amt', w).value || 0);
+          if (m === 'fixed' && !(amt > 0)) { App.toast('צריך סכום זהיר גדול מאפס'); return; }
+          setSettings([['irregularMode', m], ['irregularAmount', m === 'fixed' ? amt : 0], ['irregularDay', Math.min(28, Math.max(1, +$('#ir-day', w).value || 15))], ['irregularLabel', $('#ir-label', w).value.trim().slice(0, 40)]])
+            .then(function () { App.syncSoon(); App.closeSheet(); App.toast('נשמר'); App.render(); });
+        };
+      }
+    });
+  }
 
   var SETTING_LABELS = {
     annualInterestRate: 'ריבית שנתית משוערת על המינוס (%)', monthlyBankFees: 'עמלות בנק חודשיות (₪)', goalMode: 'סוג היעד', goalDate: 'תאריך יעד לצמיחה',
@@ -552,6 +619,7 @@ var Forms = (function () {
     nearLimitPct: 'התראה כשהחובה מגיעה ל־% מהמסגרת', dupWindowMinutes: 'חלון לאזהרת כפילות (דקות)', statsMonths: 'חודשי היסטוריה לתחזית',
     excludedMonths: 'חודשים חריגים שלא נכנסים לממוצעים', bigOneOffThreshold: 'הוצאה חד־פעמית מעל סכום זה לא נכנסת לממוצעים (₪, 0 = כבוי)',
     people: 'שמות לחלוקת הוצאות', shortcuts: 'כפתורי קיצור', priceChangePct: 'סף התראה על שינוי בסכום קבוע (%)', budgetWarnPct: 'התראת תקציב ב־%',
+    fixedReviewed: 'אין קבועות נוספות', irregularMode: 'הכנסה לא סדירה — אופן ספירה', irregularAmount: 'הכנסה לא סדירה — סכום זהיר', irregularDay: 'הכנסה לא סדירה — יום', irregularLabel: 'הכנסה לא סדירה — שם', importVerifiedAt: 'אימות ייבוא אחרון',
     budgetMonthStartDay: 'יום תחילת החודש התקציבי', safeMethod: 'שיטת "בטוח להוציא"', safePeriod: 'תקופת "בטוח להוציא"', partnerAlertThreshold: 'התראה הדדית מעל (₪)'
   };
   function setSettings(pairs) {
@@ -607,7 +675,7 @@ var Forms = (function () {
         });
       });
       return q;
-    }).then(function () { App.syncSoon(); App.go('home'); App.toast('נטענו נתוני דוגמה. למחיקה: הגדרות › נתונים.'); });
+    }).then(function () { return setSettings([['budgetMonthStartDay', 1]]); }).then(function () { App.syncSoon(); App.go('home'); App.toast('נטענו נתוני דוגמה. למחיקה: הגדרות › נתונים.'); });
   }
   function deleteSample() {
     var p = Promise.resolve(), n = 0;
@@ -629,7 +697,7 @@ var Forms = (function () {
 
   return {
     quickAdd: quickAdd, accountForm: accountForm, categoryForm: categoryForm, recurringForm: recurringForm, occurrence: occurrence,
-    reconcile: reconcile, seedNewHousehold: seedNewHousehold, firstSetup: firstSetup, setSettings: setSettings, SETTING_LABELS: SETTING_LABELS,
+    reconcile: reconcile, seedNewHousehold: seedNewHousehold, firstSetup: firstSetup, setSettings: setSettings, periodSetup: periodSetup, irregularSetup: irregularSetup, SETTING_LABELS: SETTING_LABELS,
     loadSample: loadSample, deleteSample: deleteSample, recordForm: recordForm, actions: actions, save: save, opt: opt, catOptions: catOptions, accOptions: accOptions
   };
 })();

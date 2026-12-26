@@ -264,18 +264,28 @@ var INSIGHTS = (function () {
     var groups = U.groupBy(txs, function (t) { return t.type + '|' + normalizeMerchant(t.description); });
     var existing = CALC.live(data.recurring);
     var out = [];
-    function evalGroup(merchant, list, split) {
+    function evalGroup(merchant, list, split, note) {
       list = list.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       var byMonth = {};
       list.forEach(function (t) { var mk = U.monthKey(t.date); (byMonth[mk] = byMonth[mk] || []).push(t); });
       var mks = Object.keys(byMonth).sort();
       if (mks.length < 3) return;
       if (list.length > mks.length * 1.5) {
+        if (split) return;
+        // חיוב גדול אחד בחודש שמעורבב עם חיובים קטנים באותו שם (למשל חיוב כרטיס חודשי בין חיובים מיידיים קטנים)
+        var maxes = mks.map(function (mk) { var arr = byMonth[mk].slice().sort(function (x, y) { return U.toAg(y.amount) - U.toAg(x.amount); }); return { top: arr[0], second: arr[1] }; });
+        // חודש חלקי בקצה התדפיס (רק חיובים קטנים) לא מבטל את הזיהוי: משאירים חודשים שהחיוב הגדול בהם לפחות חצי מהחציון
+        var medTop = U.median(maxes.map(function (m) { return U.toAg(m.top.amount); }));
+        var kept = maxes.filter(function (m) { return U.toAg(m.top.amount) >= medTop * 0.5; });
+        if (kept.length >= 3 && kept.every(function (m) { return !m.second || U.toAg(m.top.amount) >= 3 * U.toAg(m.second.amount); })) {
+          evalGroup(merchant, kept.map(function (m) { return m.top; }), true, 'החיוב הגדול בכל חודש, מתוך כמה חיובים באותו שם');
+          return;
+        }
         // כמה חיובים קבועים באותו שם בכל חודש (למשל שני מסלולי משכנתא): מפצלים לפי גובה הסכום
         var n = byMonth[mks[0]].length;
-        if (split || n < 2 || n > 4 || !mks.every(function (mk) { return byMonth[mk].length === n; })) return;
+        if (n < 2 || n > 4 || !mks.every(function (mk) { return byMonth[mk].length === n; })) return;
         for (var j = 0; j < n; j++) {
-          evalGroup(merchant, mks.map(function (mk) { return byMonth[mk].slice().sort(function (x, y) { return U.toAg(x.amount) - U.toAg(y.amount); })[j]; }), true);
+          evalGroup(merchant, mks.map(function (mk) { return byMonth[mk].slice().sort(function (x, y) { return U.toAg(x.amount) - U.toAg(y.amount); })[j]; }), true, 'אחד מ־' + n + ' חיובים קבועים באותו שם בכל חודש');
         }
         return;
       }
@@ -283,7 +293,15 @@ var INSIGHTS = (function () {
       var mean = U.sum(amounts) / amounts.length;
       var sd = Math.sqrt(U.sum(amounts, function (a) { return (a - mean) * (a - mean); }) / amounts.length);
       var cv = mean ? sd / mean : 1;
-      if (cv > (split ? 0.12 : 0.3)) return; // בפיצול רק סכומים כמעט קבועים (משכנתא, ביטוח), לא קניות
+      var recentAmt = null;
+      if (cv > (split ? 0.12 : 0.3)) {
+        // סכום שהשתנה: אם 3 החודשים האחרונים כמעט זהים — מציעים לפי הסכום החדש
+        if (amounts.length >= 4) {
+          var last3 = amounts.slice(-3), m3 = U.sum(last3) / 3, sd3 = Math.sqrt(U.sum(last3, function (a) { return (a - m3) * (a - m3); }) / 3);
+          if (m3 && sd3 / m3 < 0.05) { recentAmt = Math.round(U.median(last3)); note = (note ? note + '; ' : '') + 'הסכום השתנה — מוצע הסכום של 3 החודשים האחרונים'; cv = sd3 / m3; }
+        }
+        if (recentAmt == null) return; // בפיצול רק סכומים כמעט קבועים (משכנתא, ביטוח), לא קניות
+      }
       // מרווחים בין חודשים
       var gaps = [];
       for (var i = 1; i < mks.length; i++) gaps.push((+mks[i].slice(0, 4) - +mks[i - 1].slice(0, 4)) * 12 + (+mks[i].slice(5) - +mks[i - 1].slice(5)));
@@ -295,7 +313,11 @@ var INSIGHTS = (function () {
       var monthsSinceLast = (+today.slice(0, 4) - +lastMk.slice(0, 4)) * 12 + (+today.slice(5, 7) - +lastMk.slice(5));
       if (monthsSinceLast > g + 1.5) return; // הפסיק
       var day = Math.round(U.median(list.map(function (t) { return +t.date.slice(8, 10); })));
-      var amount = Math.round(U.median(amounts));
+      var amount = recentAmt != null ? recentAmt : Math.round(U.median(amounts));
+      if (recentAmt == null && amounts.length >= 4) { // הסכום השתנה אבל עדיין בטווח — מציעים את החדש ומסבירים
+        var l3 = amounts.slice(-3), md3 = Math.round(U.median(l3)), mn3 = U.sum(l3) / 3, sdv3 = Math.sqrt(U.sum(l3, function (a) { return (a - mn3) * (a - mn3); }) / 3);
+        if (mn3 && sdv3 / mn3 < 0.05 && Math.abs(amounts[0] - md3) > md3 * 0.05) { amount = md3; note = (note ? note + '; ' : '') + 'הסכום השתנה — מוצע הסכום של 3 החודשים האחרונים'; }
+      }
       var conf = mks.length >= 5 && cv < 0.05 && regular > 0.9 ? 'גבוהה' : cv < 0.15 && regular >= 0.75 ? 'בינונית' : 'נמוכה';
       var covered = existing.some(function (r) {
         var byAmount = Math.abs(U.toAg(r.amount) - amount) <= amount * 0.05 && Math.abs((+r.dayOfMonth || 0) - day) <= 3 && r.type === list[0].type;
@@ -310,7 +332,7 @@ var INSIGHTS = (function () {
       out.push({
         merchant: merchant, label: top(descCount) + (split ? ' (' + U.fmtAg(amount) + ')' : ''), type: list[0].type, amount: amount, estimated: cv >= 0.02, frequency: frequency, dayOfMonth: day,
         months: mks.length, cv: cv, confidence: conf, categoryId: top(catCount), accountId: top(accCount), lastDate: list[list.length - 1].date,
-        basis: mks.length + ' חודשים, סכום אופייני ' + U.fmtAg(amount) + ' (סטייה ' + Math.round(cv * 100) + '%), בסביבות ה־' + day + ' לחודש'
+        basis: mks.length + ' חודשים, סכום אופייני ' + U.fmtAg(amount) + ' (סטייה ' + Math.round(cv * 100) + '%), בסביבות ה־' + day + ' לחודש' + (note ? '. ' + note : ''), note: note || ''
       });
     }
     Object.keys(groups).forEach(function (k) {

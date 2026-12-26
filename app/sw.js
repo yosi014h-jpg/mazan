@@ -1,6 +1,6 @@
 /* sw.js — עבודה בלי אינטרנט: קובצי האפליקציה נשמרים במכשיר. נתונים לא עוברים כאן (הם ב-IndexedDB ובתור השליחה). */
-var VERSION = 'mazan-v19';
-var SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css', 'icons/icon-192.png', 'icons/icon-512.png',
+var VERSION = 'mazan-v20';
+var SHELL = ['./', 'index.html', 'js/build.js', 'config.js', 'manifest.webmanifest', 'css/app.css', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/util.js', 'js/schema.js', 'js/calc.js', 'js/insights.js', 'js/importers.js', 'js/restore.js', 'js/crypto.js', 'js/app-stage2.js', 'js/sync.js', 'js/idb.js', 'js/auth.js', 'js/charts.js',
   'js/icons.js', 'js/app-core.js', 'js/push-client.js', 'js/main.js', 'js/app-household.js', 'js/app-forms.js', 'js/app-screens.js'];
 self.addEventListener('install', function (e) {
@@ -15,7 +15,9 @@ self.addEventListener('fetch', function (e) {
   var url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // שרת ו-Google — תמיד מהרשת
   // קודם רשת (כדי לקבל עדכונים), ובלי רשת — מהמטמון
-  e.respondWith(fetch(e.request).then(function (res) {
+  if (/\/version\.json$/.test(url.pathname)) return; // בדיקת גרסה — תמיד מהשרת, בלי מטמון
+  // no-cache: הדפדפן בודק מול השרת בכל פעם (ETag) ולא מגיש קובץ ישן מהמטמון שלו למשך 10 דקות אחרי עדכון
+  e.respondWith(fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(function (res) {
     if (res.ok) { var copy = res.clone(); caches.open(VERSION).then(function (c) { c.put(e.request, copy); }); }
     return res;
   }).catch(function () {

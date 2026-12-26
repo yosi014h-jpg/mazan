@@ -96,6 +96,17 @@ async function shot(page, name) { if (shotDir) await page.screenshot({ path: sho
   await p1.click('.sheet [data-close]');
   await waitChip(p1, 'מסונכרן');
   ok(sheet('Accounts').getLastRow() === 2 && sheet('Categories').getLastRow() > 10, 'משק בית נפתח: חשבון וקטגוריות נשמרו בגיליון');
+  // שער איכות נתונים: בלי קבועות — אין מספר "בטוח להוציא", אלא מה חסר ומה לעשות
+  await p1.evaluate(function () { App.go('home'); }); await p1.waitForSelector('.home-hero.gate');
+  ok(!(await p1.$('.home-hero .big')) && /עוד חסר מידע/.test(await p1.textContent('.home-hero.gate')) && /קבועות/.test(await p1.textContent('.gate-list')), 'בלי קבועות: אין מספר, מוצג מה חסר');
+  await p1.evaluate(function () {
+    var acc = App.accounts()[0], sal = App.cats('income').filter(function (c) { return c.name === 'משכורת'; })[0], rent = App.cats('expense').filter(function (c) { return c.name === 'דיור'; })[0];
+    return Forms.save('recurring', { name: 'משכורת', type: 'income', amount: 9000, frequency: 'monthly', interval: 1, dayOfMonth: 10, startDate: App.today(), accountId: acc.id, categoryId: sal.id, active: true })
+      .then(function () { return Forms.save('recurring', { name: 'שכר דירה', type: 'expense', amount: 3000, frequency: 'monthly', interval: 1, dayOfMonth: 1, startDate: App.today(), accountId: acc.id, categoryId: rent.id, essential: true, active: true }); })
+      .then(function () { App.syncSoon(); App.go('home'); });
+  });
+  await p1.waitForSelector('.hero-card'); await waitChip(p1, 'מסונכרן');
+  ok(!(await p1.$('.home-hero.gate')), 'עם קבועות: המספר חוזר');
 
   // 2. הזמנה והצטרפות
   await p1.click('[data-r="more"]');

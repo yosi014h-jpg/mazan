@@ -253,6 +253,7 @@ var IMPORT = (function () {
   // ---------------- ניתוח מול הנתונים הקיימים ----------------
   var CARD_RX = /ישראכרט|isracard|כאל|כ\.א\.ל|cal\b|ויזה|visa|מקס|max\b|לאומי\s*קארד|אמריקן|אמקס|amex|דיינרס|diners|כרטיס\s*אשראי|כ\.?אשראי|מסטרקארד|mastercard/i;
 
+  var INTERNAL_RX = /לח\.\s*נוסף|לחשבון\s*נוסף|בין\s*חשבונות|העברה\s*עצמית/;
   var NON_LIVING_RX = /ני"?ע|ניירות\s*ערך|הקמת\s*הלוואה|ע\.\s*אשראי\s*ובטחונות|פיקדון|פקדון/;
 
   // שיוך חיוב מרוכז בדף הבנק לכרטיס הנכון: קודם לפי 4 ספרות ששמורות בשם הכרטיס, אחר כך לפי שם החברה. אם לא חד־משמעי — לא משייכים.
@@ -304,12 +305,34 @@ var IMPORT = (function () {
       } else {
         // השקעות והלוואות (קנייה/מכירה של ני"ע, הקמת הלוואה) — תנועות כסף אמיתיות, אבל לא הוצאה/הכנסה של משק הבית: לא נכנסות לממוצעים ולתחזית
         if (NON_LIVING_RX.test(r.description)) { x.excludeStats = true; x.flags.push('nonliving'); }
+        // העברה בין חשבונות של אותו משק בית (לפי ניסוח הבנק) — כסף שעובר, לא הכנסה/הוצאה רגילה בממוצעים
+        else if (INTERNAL_RX.test(r.description)) { x.excludeStats = true; x.flags.push('internal'); }
         var sug = INS.suggestCategory(r.description, data);
         if (sug) { x.categoryId = sug.categoryId; x.subcategory = sug.subcategory; x.essential = sug.essential; x.catSource = sug.source; }
         else x.flags.push('nocat');
       }
       return x;
     });
+  }
+
+  /**
+   * דוח הייבוא האחרון מתוך הנתונים עצמם: כל התנועות המיובאות שנוצרו עד 30 דקות לפני האחרונה שבהן.
+   * {count, from, to, income, expense, transfers, excluded, createdAt, ids}
+   */
+  function lastBatch(data) {
+    var imp = CALC.live(data.transactions).filter(function (t) { return t.importRef && t.createdAt; });
+    if (!imp.length) return null;
+    var latest = imp.reduce(function (m, t) { return t.createdAt > m ? t.createdAt : m; }, '');
+    var cut = new Date(new Date(latest).getTime() - 30 * 60000).toISOString();
+    var b = imp.filter(function (t) { return t.createdAt >= cut; });
+    var out = { count: b.length, from: null, to: null, income: 0, expense: 0, transfers: 0, transferSum: 0, excluded: 0, createdAt: latest, ids: b.map(function (t) { return t.id; }) };
+    b.forEach(function (t) {
+      if (!out.from || t.date < out.from) out.from = t.date; if (!out.to || t.date > out.to) out.to = t.date;
+      var ag = U.toAg(t.amount);
+      if (t.type === 'income') out.income += ag; else if (t.type === 'expense') out.expense += ag; else if (t.type === 'transfer') { out.transfers++; out.transferSum += ag; }
+      if (t.excludeStats) out.excluded++;
+    });
+    return out;
   }
 
   /** שורות מנותחות (מסומנות לכלול) → רשומות תנועה */
@@ -326,7 +349,7 @@ var IMPORT = (function () {
   return {
     decodeText: decodeText, parseCSV: parseCSV, parseHTMLTable: parseHTMLTable, parseXLSX: parseXLSX, parseFile: parseFile,
     parseDateCell: parseDateCell, parseAmountCell: parseAmountCell, guessHeaderRow: guessHeaderRow, guessMapping: guessMapping,
-    normalize: normalize, analyze: analyze, buildTransactions: buildTransactions, CARD_RX: CARD_RX, matchCard: matchCard, LIMITS: LIMITS
+    normalize: normalize, analyze: analyze, buildTransactions: buildTransactions, lastBatch: lastBatch, CARD_RX: CARD_RX, matchCard: matchCard, LIMITS: LIMITS
   };
 })();
 
