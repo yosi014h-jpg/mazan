@@ -139,6 +139,10 @@ var Stage2 = (function () {
   function importScreen() {
     if (!App.can('tx')) return '<div class="card">ייבוא דורש הרשאת חבר או מנהל.</div>';
     var accs = App.accounts();
+    if (!accs.length) { IM = null; return '<h1>ייבוא מהבנק / מכרטיס אשראי</h1><section class="card"><p>לפני ייבוא צריך להגדיר את החשבונות (עו״ש וכרטיסים), כדי שהתנועות ישויכו אליהם.</p><button class="btn primary" data-act="go" data-r="firstSetup">להגדרה ראשונה</button></section>'; }
+    // מצב אשף ממשק בית אחר / חשבון שנמחק — מתחילים מחדש
+    var accIds = accs.map(function (a) { return a.id; });
+    if (IM && (accIds.indexOf(IM.accountId) < 0 || (IM.cardAccountId && accIds.indexOf(IM.cardAccountId) < 0))) IM = null;
     if (!IM) IM = { step: 1, accountId: (accs[0] || {}).id, cardAccountId: (accs.filter(function (a) { return a.type === 'credit'; })[0] || {}).id || '', tag: '' };
     var out = '<h1>ייבוא מהבנק / מכרטיס אשראי</h1><p class="muted small">כלי עזר לבדיקה ולמילוי היסטוריה — לא תחליף להזנה שוטפת. לא צריך ולא מבקשים סיסמת בנק. ' +
       'מספרי חשבון/כרטיס בתיאורים מוסתרים (נשארות 4 ספרות).</p>';
