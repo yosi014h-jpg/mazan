@@ -1,2 +1,2 @@
 /* build.js — מזהה הגרסה של הקוד שנטען בפועל. מושווה ל־version.json מהשרת לפני ייבוא (גרסה ישנה שנשארה במטמון לא מייבאת). */
-window.MAZAN_BUILD = 'mazan-v20';
+window.MAZAN_BUILD = 'mazan-v21';

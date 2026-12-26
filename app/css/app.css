@@ -501,3 +501,6 @@ input, select, textarea { border-radius: 14px; min-height: 48px; background: var
 .gate-list li > span { display: block; margin-bottom: 6px; }
 .gate-list .row-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
 .home-hero .assume { font-size: 13px; color: var(--muted); margin: 6px 0 0; line-height: 1.45; }
+/* כפתור דביק בתחתית (למשל "ייבא") — מעל סרגל הניווט הצף, לא מאחוריו */
+.row-btns.sticky { bottom: calc(var(--nav-h) + 16px + env(safe-area-inset-bottom)); z-index: 6; border-radius: 16px; }
+@media (min-width: 900px) { .row-btns.sticky { bottom: 0; } }
